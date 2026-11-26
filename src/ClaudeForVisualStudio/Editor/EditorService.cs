@@ -118,9 +118,9 @@ namespace ClaudeForVisualStudio.Editor
                 {
                     selection.GotoLine(line.Value, false);
                 }
-                catch (ArgumentException)
+                catch (Exception ex) when (!ex.IsCritical())
                 {
-                    // The line is past the end of the file.
+                    // The line is past the end of the file, or the document is not a text view.
                 }
             }
         }
@@ -194,9 +194,9 @@ namespace ClaudeForVisualStudio.Editor
                 {
                     item = items.Item(i);
                 }
-                catch (COMException)
+                catch (Exception ex) when (!ex.IsCritical())
                 {
-                    continue;
+                    continue; // the Error List changed while it was being read
                 }
 
                 if (item.ErrorLevel == vsBuildErrorLevel.vsBuildErrorLevelLow)
@@ -239,33 +239,33 @@ namespace ClaudeForVisualStudio.Editor
                 };
                 NativeMethods.FlashWindowEx(ref info);
             }
-            catch (COMException)
+            catch (Exception ex) when (!ex.IsCritical())
             {
-                // The main window is not available (shutting down).
+                // Best effort: the main window is not available (shutting down).
             }
         }
 
         private void Poll()
         {
             ThreadHelper.ThrowIfNotOnUIThread();
-            JObject context;
+
+            // Runs from a timer on the UI thread: an exception escaping here would crash Visual Studio.
             try
             {
-                context = GetCurrentContext();
-            }
-            catch (COMException)
-            {
-                return; // the document is closing
-            }
+                var context = GetCurrentContext();
+                var key = context?.ToString(Newtonsoft.Json.Formatting.None) ?? string.Empty;
+                if (key == _lastContextKey)
+                {
+                    return;
+                }
 
-            var key = context?.ToString(Newtonsoft.Json.Formatting.None) ?? string.Empty;
-            if (key == _lastContextKey)
-            {
-                return;
+                _lastContextKey = key;
+                ContextChanged?.Invoke(context ?? new JObject());
             }
-
-            _lastContextKey = key;
-            ContextChanged?.Invoke(context ?? new JObject());
+            catch (Exception ex) when (!ex.IsCritical())
+            {
+                // Documents that are closing, or that are not text documents, can throw from DTE; try again on the next tick.
+            }
         }
     }
 }

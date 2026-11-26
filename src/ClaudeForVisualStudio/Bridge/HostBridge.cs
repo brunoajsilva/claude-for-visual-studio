@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using ClaudeForVisualStudio.Cli;
 using ClaudeForVisualStudio.Editor;
 using ClaudeForVisualStudio.IdeTools;
+using ClaudeForVisualStudio.Infrastructure;
 using ClaudeForVisualStudio.Options;
 using ClaudeForVisualStudio.Services;
 using Microsoft.VisualStudio.Shell;
@@ -88,14 +89,22 @@ namespace ClaudeForVisualStudio.Bridge
 
             foreach (var process in _processes.Values)
             {
-                process.Dispose();
+                try
+                {
+                    process.Dispose();
+                }
+                catch (Exception ex) when (!ex.IsCritical())
+                {
+                    // Closing the window must not fail because one process could not be stopped cleanly.
+                }
             }
 
             _processes.Clear();
             _disposal.Dispose();
         }
 
-        private static string Cwd(JObject message) => (string)message["cwd"] ?? WorkspaceService.Instance.GetRoot();
+        /// <summary>Working folder of a request. The dispatcher fills it in on the UI thread, so handlers can read it from any thread.</summary>
+        private static string Cwd(JObject message) => (string)message["cwd"];
 
         private Dictionary<string, Func<JObject, Task<JToken>>> CreateHandlers()
         {
@@ -110,12 +119,41 @@ namespace ClaudeForVisualStudio.Bridge
 
                 // Editor
                 ["readFile"] = ReadFileAsync,
-                ["openFile"] = m => Done(() => EditorService.Instance.OpenFile(PathUtilities.Resolve((string)m["path"], Cwd(m)), (int?)m["line"])),
-                ["openDiff"] = m => Done(() => EditorService.Instance.OpenDiff(PathUtilities.Resolve((string)m["path"], Cwd(m)), (string)m["original"], (string)m["modified"], (string)m["title"])),
-                ["insertText"] = m => Done(() => EditorService.Instance.InsertText((string)m["text"] ?? string.Empty)),
-                ["getErrors"] = m => Task.FromResult<JToken>(EditorService.Instance.GetErrorList()),
-                ["attention"] = m => Done(() => EditorService.Instance.RequestAttention()),
-                ["copy"] = m => Done(() => System.Windows.Clipboard.SetText((string)m["text"] ?? string.Empty)),
+                ["openFile"] = m =>
+                {
+                    ThreadHelper.ThrowIfNotOnUIThread();
+                    EditorService.Instance.OpenFile(PathUtilities.Resolve((string)m["path"], Cwd(m)), (int?)m["line"]);
+                    return NoResult;
+                },
+                ["openDiff"] = m =>
+                {
+                    ThreadHelper.ThrowIfNotOnUIThread();
+                    EditorService.Instance.OpenDiff(PathUtilities.Resolve((string)m["path"], Cwd(m)), (string)m["original"], (string)m["modified"], (string)m["title"]);
+                    return NoResult;
+                },
+                ["insertText"] = m =>
+                {
+                    ThreadHelper.ThrowIfNotOnUIThread();
+                    EditorService.Instance.InsertText((string)m["text"] ?? string.Empty);
+                    return NoResult;
+                },
+                ["getErrors"] = m =>
+                {
+                    ThreadHelper.ThrowIfNotOnUIThread();
+                    return Task.FromResult<JToken>(EditorService.Instance.GetErrorList());
+                },
+                ["attention"] = m =>
+                {
+                    ThreadHelper.ThrowIfNotOnUIThread();
+                    EditorService.Instance.RequestAttention();
+                    return NoResult;
+                },
+                ["copy"] = m =>
+                {
+                    ThreadHelper.ThrowIfNotOnUIThread();
+                    System.Windows.Clipboard.SetText((string)m["text"] ?? string.Empty);
+                    return NoResult;
+                },
                 ["openExternal"] = m => Done(() => WorkspaceService.OpenExternal((string)m["url"])),
 
                 // Workspace
@@ -127,7 +165,11 @@ namespace ClaudeForVisualStudio.Bridge
 
                 // Visual Studio tools (MCP server) and debugger
                 ["ide"] = async m => (await IdeToolDispatcher.CallAsync((string)m["tool"], m["args"] as JObject, Cwd(m), _disposal.Token)).ToJson(),
-                ["debugState"] = m => Task.FromResult<JToken>(DebuggerService.Instance.CaptureState(includeLocals: true)),
+                ["debugState"] = m =>
+                {
+                    ThreadHelper.ThrowIfNotOnUIThread();
+                    return Task.FromResult<JToken>(DebuggerService.Instance.CaptureState(includeLocals: true));
+                },
 
                 // Git
                 ["gitStatus"] = async m => await GitService.GetStatusAsync(Cwd(m), (bool?)m["fetch"] ?? false),
@@ -147,10 +189,12 @@ namespace ClaudeForVisualStudio.Bridge
             };
         }
 
+        private static Task<JToken> NoResult => Task.FromResult<JToken>(null);
+
         private static Task<JToken> Done(Action action)
         {
             action();
-            return Task.FromResult<JToken>(null);
+            return NoResult;
         }
 
         private static CliInfo RequireCli() =>
@@ -159,6 +203,7 @@ namespace ClaudeForVisualStudio.Bridge
 
         private Task<JToken> HelloAsync(JObject message)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             var options = Options;
             var cli = CliLocator.Find(options.ClaudePath);
             var stored = SettingsStore.Load();
@@ -251,6 +296,7 @@ namespace ClaudeForVisualStudio.Bridge
 
         private static async Task<JToken> SearchFilesAsync(JObject message)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             var root = (string)message["cwd"];
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
             {
@@ -293,10 +339,16 @@ namespace ClaudeForVisualStudio.Bridge
                         throw new NotSupportedException("Unknown request: " + type);
                     }
 
+                    // Resolve the default working folder here, on the UI thread: handlers may read it from background threads.
+                    if (string.IsNullOrEmpty((string)message["cwd"]))
+                    {
+                        message["cwd"] = WorkspaceService.Instance.GetRoot();
+                    }
+
                     var result = await handler(message);
                     reply = new JObject { ["type"] = "response", ["id"] = id, ["ok"] = true, ["result"] = result ?? JValue.CreateNull() };
                 }
-                catch (Exception ex) when (!(ex is OutOfMemoryException))
+                catch (Exception ex) when (!ex.IsCritical())
                 {
                     // Any failure becomes an error reply; the page shows it and keeps working.
                     ActivityLog.LogWarning("ClaudeForVisualStudio", $"{type}: {ex}");
@@ -357,7 +409,7 @@ namespace ClaudeForVisualStudio.Bridge
             {
                 _webView.PostWebMessageAsJson(message.ToString(Formatting.None));
             }
-            catch (InvalidOperationException)
+            catch (Exception ex) when (!ex.IsCritical())
             {
                 // The WebView is closing.
             }
@@ -374,6 +426,7 @@ namespace ClaudeForVisualStudio.Bridge
 
         private void OnEditorContextChanged(JObject context)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             var message = (JObject)context.DeepClone();
             message["type"] = "editorContext";
             Post(message);
@@ -388,6 +441,7 @@ namespace ClaudeForVisualStudio.Bridge
 
         private void OnWorkspaceChanged()
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             Post(new JObject
             {
                 ["type"] = "workspace",
@@ -396,8 +450,16 @@ namespace ClaudeForVisualStudio.Bridge
             });
         }
 
-        private void OnDebugException(JObject state) => Post(new JObject { ["type"] = "debugException", ["state"] = state });
+        private void OnDebugException(JObject state)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            Post(new JObject { ["type"] = "debugException", ["state"] = state });
+        }
 
-        private void OnDebugResumed() => Post(new JObject { ["type"] = "debugResumed" });
+        private void OnDebugResumed()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            Post(new JObject { ["type"] = "debugResumed" });
+        }
     }
 }

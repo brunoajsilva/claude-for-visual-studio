@@ -83,6 +83,10 @@ namespace ClaudeForVisualStudio.Cli
             {
                 // Completed concurrently by Dispose.
             }
+            catch (ObjectDisposedException)
+            {
+                // Disposed concurrently.
+            }
         }
 
         /// <summary>Kills the process and everything it started (shells, builds).</summary>
@@ -112,7 +116,11 @@ namespace ClaudeForVisualStudio.Cli
             }
             catch (System.ComponentModel.Win32Exception)
             {
-                // Access denied while exiting.
+                // Access denied while exiting, or taskkill is not available.
+            }
+            catch (NotSupportedException)
+            {
+                // The process object is no longer valid.
             }
         }
 
@@ -130,7 +138,8 @@ namespace ClaudeForVisualStudio.Cli
             }
 
             _process.Dispose();
-            _pendingWrites.Dispose();
+
+            // _pendingWrites is not disposed: the stdin thread may still be leaving GetConsumingEnumerable.
         }
 
         private static IEnumerable<string> SplitArguments(string commandLine)
@@ -209,26 +218,30 @@ namespace ClaudeForVisualStudio.Cli
         {
             var thread = new Thread(() =>
             {
+                // An exception escaping a background thread would take Visual Studio down with it,
+                // so these pumps catch everything: closed pipes, disposal, and failures in event handlers.
                 try
                 {
                     body();
                 }
-                catch (IOException)
+                catch (Exception ex)
                 {
-                    // The pipe closed because the process exited.
-                }
-                catch (ObjectDisposedException)
-                {
-                    // The process was disposed.
-                }
-                catch (InvalidOperationException)
-                {
-                    // The write queue was disposed.
+                    if (!(ex is IOException || ex is ObjectDisposedException || ex is InvalidOperationException))
+                    {
+                        Log($"{name} pump stopped: {ex}");
+                    }
                 }
 
                 if (name == "stdout")
                 {
-                    OnExited();
+                    try
+                    {
+                        OnExited();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("exit notification failed: " + ex);
+                    }
                 }
             })
             {
@@ -255,8 +268,24 @@ namespace ClaudeForVisualStudio.Cli
             {
                 // No exit code available.
             }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                // No exit code available.
+            }
 
             Exited?.Invoke(exitCode);
+        }
+
+        private static void Log(string message)
+        {
+            try
+            {
+                Microsoft.VisualStudio.Shell.ActivityLog.LogWarning("ClaudeForVisualStudio", "Claude process: " + message);
+            }
+            catch (Exception)
+            {
+                // The activity log is unavailable while Visual Studio shuts down.
+            }
         }
     }
 }

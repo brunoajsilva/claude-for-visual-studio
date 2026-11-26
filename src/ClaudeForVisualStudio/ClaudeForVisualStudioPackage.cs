@@ -57,7 +57,11 @@ namespace ClaudeForVisualStudio
             await ClaudeCommands.InitializeAsync(this);
 
             DebuggerService.Instance.Start();
-            DebuggerService.Instance.ExceptionCaught += state => ShowStatusBarHint();
+            DebuggerService.Instance.ExceptionCaught += state =>
+            {
+                ThreadHelper.ThrowIfNotOnUIThread(); // raised from a debugger event, on the UI thread
+                ShowStatusBarHint();
+            };
         }
 
         /// <summary>If the window is not open yet, a status bar hint tells the user the exception can be explained.</summary>

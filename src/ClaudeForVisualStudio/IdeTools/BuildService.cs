@@ -204,9 +204,15 @@ namespace ClaudeForVisualStudio.IdeTools
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
 
+                bool exited;
                 using (cancellationToken.Register(() => TryKill(process)))
                 {
-                    await Task.Run(() => process.WaitForExit((int)TestTimeout.TotalMilliseconds));
+                    exited = await Task.Run(() => process.WaitForExit((int)TestTimeout.TotalMilliseconds));
+                }
+
+                if (!exited)
+                {
+                    TryKill(process);
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
@@ -231,9 +237,9 @@ namespace ClaudeForVisualStudio.IdeTools
                 {
                     document = XDocument.Load(file);
                 }
-                catch (System.Xml.XmlException)
+                catch (Exception ex) when (!ex.IsCritical())
                 {
-                    continue;
+                    continue; // incomplete or locked .trx file
                 }
 
                 var ns = document.Root.Name.Namespace;
@@ -287,9 +293,16 @@ namespace ClaudeForVisualStudio.IdeTools
 
             foreach (Document document in Dte.Documents)
             {
-                if (!string.IsNullOrEmpty(document.FullName))
+                try
                 {
-                    fileChange.SyncFile(document.FullName);
+                    if (!string.IsNullOrEmpty(document.FullName))
+                    {
+                        fileChange.SyncFile(document.FullName);
+                    }
+                }
+                catch (Exception ex) when (!ex.IsCritical())
+                {
+                    // Some document windows (designers, closing documents) throw from FullName; skip them.
                 }
             }
         }
@@ -300,9 +313,22 @@ namespace ClaudeForVisualStudio.IdeTools
             var normalized = name.Replace('/', '\\');
             foreach (var project in AllProjects(dte.Solution.Projects))
             {
-                var fullName = project.FullName ?? string.Empty;
-                if (string.Equals(project.Name, name, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(Path.GetFileNameWithoutExtension(fullName), name, StringComparison.OrdinalIgnoreCase) ||
+                if (string.Equals(project.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return project;
+                }
+
+                string fullName;
+                try
+                {
+                    fullName = project.FullName ?? string.Empty;
+                }
+                catch (Exception ex) when (!ex.IsCritical())
+                {
+                    continue; // unloaded projects throw from FullName
+                }
+
+                if (string.Equals(Path.GetFileNameWithoutExtension(fullName), name, StringComparison.OrdinalIgnoreCase) ||
                     (fullName.Length > 0 && fullName.EndsWith(normalized, StringComparison.OrdinalIgnoreCase)))
                 {
                     return project;
@@ -372,13 +398,14 @@ namespace ClaudeForVisualStudio.IdeTools
 
         private static void TryKill(System.Diagnostics.Process process)
         {
+            // Also runs as a cancellation callback, where an exception would surface in whoever cancelled.
             try
             {
                 process.Kill();
             }
-            catch (InvalidOperationException)
+            catch (Exception ex) when (!ex.IsCritical())
             {
-                // Already exited.
+                // Already exited, or access denied while exiting.
             }
         }
 
@@ -388,13 +415,9 @@ namespace ClaudeForVisualStudio.IdeTools
             {
                 Directory.Delete(directory, true);
             }
-            catch (IOException)
+            catch (Exception ex) when (!ex.IsCritical())
             {
                 // A test host may still hold a file; %TEMP% is cleaned eventually.
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Same as above.
             }
         }
 

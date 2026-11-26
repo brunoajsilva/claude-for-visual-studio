@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Text;
+using ClaudeForVisualStudio.Infrastructure;
 using ClaudeForVisualStudio.Services;
 using EnvDTE;
 using EnvDTE80;
@@ -226,22 +227,29 @@ namespace ClaudeForVisualStudio.IdeTools
         private static JArray CaptureFrames(Debugger debugger, string root)
         {
             var frames = new JArray();
-            foreach (StackFrame frame in debugger.CurrentThread.StackFrames)
+            try
             {
-                if (frames.Count >= MaxFrames)
+                foreach (StackFrame frame in debugger.CurrentThread.StackFrames)
                 {
-                    break;
-                }
+                    if (frames.Count >= MaxFrames)
+                    {
+                        break;
+                    }
 
-                var entry = new JObject { ["function"] = frame.FunctionName, ["module"] = frame.Module };
-                if (frame is EnvDTE90a.StackFrame2 withSource && !string.IsNullOrEmpty(withSource.FileName))
-                {
-                    entry["file"] = PathUtilities.ToDisplay(PathUtilities.MakeRelative(withSource.FileName, root));
-                    entry["fullPath"] = withSource.FileName;
-                    entry["line"] = (int)withSource.LineNumber;
-                }
+                    var entry = new JObject { ["function"] = frame.FunctionName, ["module"] = frame.Module };
+                    if (frame is EnvDTE90a.StackFrame2 withSource && !string.IsNullOrEmpty(withSource.FileName))
+                    {
+                        entry["file"] = PathUtilities.ToDisplay(PathUtilities.MakeRelative(withSource.FileName, root));
+                        entry["fullPath"] = withSource.FileName;
+                        entry["line"] = (int)withSource.LineNumber;
+                    }
 
-                frames.Add(entry);
+                    frames.Add(entry);
+                }
+            }
+            catch (Exception ex) when (!ex.IsCritical())
+            {
+                // The debugger can refuse to walk some stacks (native frames, no current thread); keep what was read.
             }
 
             return frames;
@@ -250,6 +258,20 @@ namespace ClaudeForVisualStudio.IdeTools
         private static JArray CaptureLocals(Debugger debugger)
         {
             var locals = new JArray();
+            try
+            {
+                CaptureLocalsInto(debugger, locals);
+            }
+            catch (Exception ex) when (!ex.IsCritical())
+            {
+                // Locals are not available in every frame (optimized or native code); keep what was read.
+            }
+
+            return locals;
+        }
+
+        private static void CaptureLocalsInto(Debugger debugger, JArray locals)
+        {
             foreach (Expression local in debugger.CurrentStackFrame.Locals)
             {
                 if (locals.Count >= MaxLocals)
@@ -291,8 +313,6 @@ namespace ClaudeForVisualStudio.IdeTools
 
                 locals.Add(entry);
             }
-
-            return locals;
         }
 
         private static Expression TryEvaluate(Debugger debugger, string expression)
@@ -302,9 +322,9 @@ namespace ClaudeForVisualStudio.IdeTools
                 var result = debugger.GetExpression(expression, false, EvaluationTimeoutMs);
                 return result != null && result.IsValidValue ? result : null;
             }
-            catch (System.Runtime.InteropServices.COMException)
+            catch (Exception ex) when (!ex.IsCritical())
             {
-                return null;
+                return null; // not a managed exception, or the evaluation timed out
             }
         }
 
@@ -372,8 +392,9 @@ namespace ClaudeForVisualStudio.IdeTools
                 LastException = state;
                 ExceptionCaught?.Invoke(state);
             }
-            catch (System.Runtime.InteropServices.COMException ex)
+            catch (Exception ex) when (!ex.IsCritical())
             {
+                // Debugger event handler: never let an exception escape into Visual Studio.
                 ActivityLog.LogWarning("ClaudeForVisualStudio", "Could not read the exception: " + ex.Message);
             }
         }

@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel.Design;
 using ClaudeForVisualStudio.Editor;
 using ClaudeForVisualStudio.IdeTools;
+using ClaudeForVisualStudio.Infrastructure;
 using ClaudeForVisualStudio.ToolWindow;
 using Microsoft.VisualStudio.Shell;
 using Task = System.Threading.Tasks.Task;
@@ -22,12 +23,12 @@ namespace ClaudeForVisualStudio.Commands
             }
 
             Register(commandService, PackageIds.OpenClaude, control => { });
-            Register(commandService, PackageIds.NewSession, control => control.SendCommand("newSession"));
-            Register(commandService, PackageIds.NewWorktreeSession, control => control.SendCommand("newWorktreeSession"));
-            Register(commandService, PackageIds.ShowAgents, control => control.SendCommand("showAgents"));
-            Register(commandService, PackageIds.ShowHistory, control => control.SendCommand("history"));
-            Register(commandService, PackageIds.FixBuildErrors, control => control.SendCommand("fixErrors"));
-            Register(commandService, PackageIds.CommitAndPullRequest, control => control.SendCommand("git"));
+            Register(commandService, PackageIds.NewSession, SendToPage("newSession"));
+            Register(commandService, PackageIds.NewWorktreeSession, SendToPage("newWorktreeSession"));
+            Register(commandService, PackageIds.ShowAgents, SendToPage("showAgents"));
+            Register(commandService, PackageIds.ShowHistory, SendToPage("history"));
+            Register(commandService, PackageIds.FixBuildErrors, SendToPage("fixErrors"));
+            Register(commandService, PackageIds.CommitAndPullRequest, SendToPage("git"));
             Register(commandService, PackageIds.AskAboutSelection, control =>
             {
                 ThreadHelper.ThrowIfNotOnUIThread();
@@ -47,6 +48,13 @@ namespace ClaudeForVisualStudio.Commands
                 },
                 onlyWhileDebuggerPaused: true);
         }
+
+        /// <summary>Action that forwards a menu command to the page.</summary>
+        private static Action<ClaudeToolWindowControl> SendToPage(string command) => control =>
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            control.SendCommand(command);
+        };
 
         /// <summary>Registers a command that opens the Claude window and then runs <paramref name="action"/>.</summary>
         private static void Register(OleMenuCommandService commandService, int id, Action<ClaudeToolWindowControl> action, bool onlyWhileDebuggerPaused = false)
@@ -76,7 +84,7 @@ namespace ClaudeForVisualStudio.Commands
                     await _package.JoinableTaskFactory.SwitchToMainThreadAsync();
                     action(control);
                 }
-                catch (Exception ex) when (!(ex is OutOfMemoryException))
+                catch (Exception ex) when (!ex.IsCritical())
                 {
                     await _package.JoinableTaskFactory.SwitchToMainThreadAsync();
                     ActivityLog.LogError("ClaudeForVisualStudio", ex.ToString());

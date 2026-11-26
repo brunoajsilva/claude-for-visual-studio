@@ -59,11 +59,18 @@ namespace ClaudeForVisualStudio.Services
         public string GetRoot()
         {
             ThreadHelper.ThrowIfNotOnUIThread();
-            if (Package.GetGlobalService(typeof(SVsSolution)) is IVsSolution solution &&
-                solution.GetSolutionInfo(out var directory, out _, out _) == 0 &&
-                !string.IsNullOrEmpty(directory))
+            try
             {
-                return directory.TrimEnd('\\', '/');
+                if (Package.GetGlobalService(typeof(SVsSolution)) is IVsSolution solution &&
+                    solution.GetSolutionInfo(out var directory, out _, out _) == 0 &&
+                    !string.IsNullOrEmpty(directory))
+                {
+                    return directory.TrimEnd('\\', '/');
+                }
+            }
+            catch (Exception ex) when (!ex.IsCritical())
+            {
+                // The solution is loading or closing; fall back to the user folder.
             }
 
             return Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -149,9 +156,9 @@ namespace ClaudeForVisualStudio.Services
             {
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
             }
-            catch (System.ComponentModel.Win32Exception)
+            catch (Exception ex) when (!ex.IsCritical())
             {
-                // No browser registered.
+                // No browser registered, or the URL is malformed.
             }
         }
 
@@ -219,13 +226,9 @@ namespace ClaudeForVisualStudio.Services
                     }
                 }
             }
-            catch (UnauthorizedAccessException)
+            catch (Exception ex) when (!ex.IsCritical())
             {
-                // Skip folders we cannot read.
-            }
-            catch (IOException)
-            {
-                // Skip folders that disappeared while walking.
+                // Skip folders we cannot read or that disappeared while walking.
             }
         }
 

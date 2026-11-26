@@ -45,16 +45,24 @@ namespace ClaudeForVisualStudio.Infrastructure
                 {
                     JobObject.Shared.Add(process);
 
-                    if (standardInput != null)
-                    {
-                        using (var writer = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false)))
-                        {
-                            writer.Write(standardInput);
-                        }
-                    }
-
+                    // Start reading before writing stdin: a tool that answers early could otherwise fill its output pipe and stall.
                     var outputTask = process.StandardOutput.ReadToEndAsync();
                     var errorTask = process.StandardError.ReadToEndAsync();
+
+                    if (standardInput != null)
+                    {
+                        try
+                        {
+                            using (var writer = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false)))
+                            {
+                                writer.Write(standardInput);
+                            }
+                        }
+                        catch (IOException)
+                        {
+                            // The tool exited without reading all of its input; its exit code and stderr say why.
+                        }
+                    }
 
                     if (!process.WaitForExit(timeoutMs))
                     {
@@ -175,9 +183,9 @@ namespace ClaudeForVisualStudio.Infrastructure
             {
                 process.Kill();
             }
-            catch (InvalidOperationException)
+            catch (Exception ex) when (!ex.IsCritical())
             {
-                // Already exited.
+                // Already exited, or access denied while exiting.
             }
         }
     }

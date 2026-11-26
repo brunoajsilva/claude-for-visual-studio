@@ -1,6 +1,6 @@
 using System;
 using System.IO;
-using Newtonsoft.Json;
+using ClaudeForVisualStudio.Infrastructure;
 using Newtonsoft.Json.Linq;
 
 namespace ClaudeForVisualStudio.Services
@@ -22,7 +22,7 @@ namespace ClaudeForVisualStudio.Services
             {
                 return File.Exists(FilePath) ? JObject.Parse(File.ReadAllText(FilePath)) : new JObject();
             }
-            catch (Exception ex) when (ex is IOException || ex is JsonException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (!ex.IsCritical())
             {
                 return new JObject();
             }
@@ -41,7 +41,7 @@ namespace ClaudeForVisualStudio.Services
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
                 File.WriteAllText(FilePath, persisted.ToString());
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (!ex.IsCritical())
             {
                 // Preferences are a convenience; failing to save them is not worth interrupting the user.
             }

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using ClaudeForVisualStudio.Infrastructure;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -26,25 +27,32 @@ namespace ClaudeForVisualStudio.Services
             {
                 foreach (var file in Directory.EnumerateFiles(directory, "*.jsonl"))
                 {
-                    var info = new FileInfo(file);
-                    if (info.Length < 200)
+                    try
                     {
-                        continue;
-                    }
+                        var info = new FileInfo(file);
+                        if (info.Length < 200)
+                        {
+                            continue;
+                        }
 
-                    var title = TryReadTitle(file);
-                    if (title == null)
-                    {
-                        continue;
-                    }
+                        var title = TryReadTitle(file);
+                        if (title == null)
+                        {
+                            continue;
+                        }
 
-                    sessions.Add(new JObject
+                        sessions.Add(new JObject
+                        {
+                            ["sessionId"] = Path.GetFileNameWithoutExtension(file),
+                            ["title"] = title,
+                            ["mtime"] = new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds(),
+                            ["cwd"] = workingDirectory,
+                        });
+                    }
+                    catch (Exception ex) when (!ex.IsCritical())
                     {
-                        ["sessionId"] = Path.GetFileNameWithoutExtension(file),
-                        ["title"] = title,
-                        ["mtime"] = new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds(),
-                        ["cwd"] = workingDirectory,
-                    });
+                        // One unreadable session file should not hide the others.
+                    }
                 }
             }
 
@@ -149,9 +157,9 @@ namespace ClaudeForVisualStudio.Services
                     }
                 }
             }
-            catch (IOException)
+            catch (Exception ex) when (!ex.IsCritical())
             {
-                return null;
+                return null; // locked, unreadable or in an unexpected format
             }
 
             return summary ?? firstPrompt;

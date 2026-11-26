@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -37,7 +36,9 @@ namespace ClaudeForVisualStudio.Infrastructure
                 Marshal.StructureToPtr(info, buffer, false);
                 if (!SetInformationJobObject(_handle, JobObjectExtendedLimitInformation, buffer, (uint)size))
                 {
-                    throw new Win32Exception();
+                    // Without the kill-on-close limit the job is useless; carry on without it rather than failing every process start.
+                    CloseHandle(_handle);
+                    _handle = IntPtr.Zero;
                 }
             }
             finally
@@ -60,9 +61,9 @@ namespace ClaudeForVisualStudio.Infrastructure
             {
                 AssignProcessToJobObject(_handle, process.Handle);
             }
-            catch (InvalidOperationException)
+            catch (Exception ex) when (!ex.IsCritical())
             {
-                // The process already exited.
+                // Best effort: the process may already have exited.
             }
         }
 

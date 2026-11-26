@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ClaudeForVisualStudio.Infrastructure;
 using Microsoft.VisualStudio.PlatformUI;
 using Microsoft.VisualStudio.Shell;
 using Newtonsoft.Json.Linq;
@@ -86,9 +87,9 @@ namespace ClaudeForVisualStudio.Editor
                 var color = VSColorTheme.GetThemedColor(key);
                 return color.A == 0 ? fallback : color;
             }
-            catch (InvalidOperationException)
+            catch (Exception ex) when (!ex.IsCritical())
             {
-                return fallback;
+                return fallback; // the color service is not ready (early startup or shutdown)
             }
         }
 

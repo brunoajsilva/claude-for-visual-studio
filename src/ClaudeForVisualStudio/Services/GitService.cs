@@ -116,7 +116,16 @@ namespace ClaudeForVisualStudio.Services
                 return new JObject { ["commit"] = text, ["title"] = text.Split('\n')[0], ["description"] = string.Empty };
             }
 
-            var parsed = JObject.Parse(json.Value);
+            JObject parsed;
+            try
+            {
+                parsed = JObject.Parse(json.Value);
+            }
+            catch (Newtonsoft.Json.JsonException)
+            {
+                return new JObject { ["commit"] = text, ["title"] = text.Split('\n')[0], ["description"] = string.Empty };
+            }
+
             return new JObject
             {
                 ["commit"] = (string)parsed["commit"] ?? string.Empty,
@@ -366,13 +375,9 @@ namespace ClaudeForVisualStudio.Services
             {
                 Directory.Delete(directory, true);
             }
-            catch (IOException)
+            catch (Exception ex) when (!ex.IsCritical())
             {
                 // Temporary files; Windows cleans %TEMP% eventually.
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Same as above.
             }
         }
     }

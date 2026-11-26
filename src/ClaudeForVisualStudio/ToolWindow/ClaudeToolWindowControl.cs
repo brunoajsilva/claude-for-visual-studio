@@ -58,6 +58,7 @@ namespace ClaudeForVisualStudio.ToolWindow
 
         public void FocusWebView()
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             if (_webView.CoreWebView2 == null)
             {
                 return;
@@ -67,7 +68,11 @@ namespace ClaudeForVisualStudio.ToolWindow
             _bridge?.SendCommand("focus");
         }
 
-        public void SendCommand(string name, JToken argument = null) => _bridge?.SendCommand(name, argument);
+        public void SendCommand(string name, JToken argument = null)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            _bridge?.SendCommand(name, argument);
+        }
 
         public void Dispose()
         {
@@ -121,7 +126,7 @@ namespace ClaudeForVisualStudio.ToolWindow
                 ShowStatus("This window needs the Microsoft Edge WebView2 Runtime. Install it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and restart Visual Studio.");
                 _ready.TrySetException(new InvalidOperationException("WebView2 Runtime is missing."));
             }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            catch (Exception ex) when (!ex.IsCritical())
             {
                 ShowStatus("Could not open the Claude window: " + ex.Message);
                 ActivityLog.LogError("ClaudeForVisualStudio", ex.ToString());
@@ -160,7 +165,14 @@ namespace ClaudeForVisualStudio.ToolWindow
                 ActivityLog.LogError("ClaudeForVisualStudio", "WebView2 process failed: " + e.ProcessFailedKind);
                 if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
                 {
-                    core.Reload();
+                    try
+                    {
+                        core.Reload();
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException || ex is System.Runtime.InteropServices.COMException)
+                    {
+                        ShowStatus("The Claude window stopped responding. Close it and open it again (View > Other Windows > Claude Code).");
+                    }
                 }
                 else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
                 {

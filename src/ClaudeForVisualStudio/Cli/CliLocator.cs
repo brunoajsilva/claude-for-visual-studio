@@ -70,18 +70,21 @@ namespace ClaudeForVisualStudio.Cli
 
             foreach (var directory in directories)
             {
-                string expanded;
+                string[] files;
                 try
                 {
-                    expanded = Environment.ExpandEnvironmentVariables(directory);
+                    var expanded = Environment.ExpandEnvironmentVariables(directory);
+                    files = new[] { Path.Combine(expanded, "claude.exe"), Path.Combine(expanded, "claude.cmd") };
                 }
                 catch (ArgumentException)
                 {
-                    continue;
+                    continue; // malformed PATH entry (invalid characters)
                 }
 
-                yield return Path.Combine(expanded, "claude.exe");
-                yield return Path.Combine(expanded, "claude.cmd");
+                foreach (var file in files)
+                {
+                    yield return file;
+                }
             }
 
             // Global npm folder.
