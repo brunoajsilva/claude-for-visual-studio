@@ -96,9 +96,8 @@
     <Content Include="Gallery.pkgdef">
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
-    <!-- The repository LICENSE is packaged as LICENSE.txt (referenced by source.extension.vsixmanifest). -->
-    <Content Include="..\..\LICENSE">
-      <Link>LICENSE.txt</Link>
+    <!-- Copy of the repository LICENSE, referenced by source.extension.vsixmanifest. CI checks that both are identical. -->
+    <Content Include="LICENSE.txt">
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
     <!-- Web UI hosted in WebView2. The dev\ folder (browser harness) is not shipped. -->

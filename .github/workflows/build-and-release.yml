@@ -36,6 +36,8 @@ jobs:
           done
       - name: Check translations have the same keys
         run: node tools/check-i18n.mjs
+      - name: Check the packaged licence matches LICENSE
+        run: cmp LICENSE src/ClaudeForVisualStudio/LICENSE.txt
 
   vsix:
     name: Build VSIX
