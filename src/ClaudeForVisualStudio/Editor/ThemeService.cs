@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.VisualStudio.PlatformUI;
+using Microsoft.VisualStudio.Shell;
 using Newtonsoft.Json.Linq;
 using DrawingColor = System.Drawing.Color;
 
