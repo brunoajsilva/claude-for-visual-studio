@@ -52,10 +52,18 @@ namespace ClaudeForVisualStudio.IdeTools
             var (solution, root) = await GetSolutionAsync();
             var filter = kind == "type" ? SymbolFilter.Type : kind == "member" ? SymbolFilter.Member : SymbolFilter.TypeAndMember;
             var declarations = await SymbolFinder.FindSourceDeclarationsWithPatternAsync(solution, query, filter, cancellationToken);
-            var matches = declarations
-                .Where(s => s.Locations.Any(l => l.IsInSource))
-                .GroupBy(s => s.ToDisplayString() + "|" + FirstLocation(s, root))
-                .Select(g => g.First())
+            // Partial types and the like are declared more than once: keep one entry per name and location.
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var unique = new List<ISymbol>();
+            foreach (var declaration in declarations)
+            {
+                if (declaration.Locations.Any(l => l.IsInSource) && seen.Add(declaration.ToDisplayString() + "|" + FirstLocation(declaration, root)))
+                {
+                    unique.Add(declaration);
+                }
+            }
+
+            var matches = unique
                 .OrderBy(s => string.Equals(s.Name, query, StringComparison.Ordinal) ? 0 : string.Equals(s.Name, query, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
                 .ThenBy(s => s.Name.Length)
                 .Take(MaxSymbolMatches)
@@ -103,7 +111,8 @@ namespace ClaudeForVisualStudio.IdeTools
                 var startLine = span.StartLinePosition.Line;
 
                 // Show the whole declaration (capped) with two lines of context above it.
-                var declaration = location.SourceTree.GetRoot(cancellationToken).FindNode(location.SourceSpan);
+                var syntaxRoot = await location.SourceTree.GetRootAsync(cancellationToken);
+                var declaration = syntaxRoot.FindNode(location.SourceSpan);
                 var declarationEnd = sourceText.Lines.GetLineFromPosition((declaration?.Span ?? location.SourceSpan).End).LineNumber;
                 var endLine = Math.Min(declarationEnd, startLine + MaxDefinitionLines - 1);
 

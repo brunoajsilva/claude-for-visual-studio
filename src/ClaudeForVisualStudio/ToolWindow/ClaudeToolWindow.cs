@@ -57,6 +57,7 @@ namespace ClaudeForVisualStudio.ToolWindow
 
         protected override void Dispose(bool disposing)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             if (disposing)
             {
                 Control.Dispose();

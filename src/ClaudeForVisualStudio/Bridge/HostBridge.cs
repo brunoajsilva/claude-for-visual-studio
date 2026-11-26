@@ -29,15 +29,18 @@ namespace ClaudeForVisualStudio.Bridge
         private readonly Dictionary<string, Func<JObject, Task<JToken>>> _handlers;
         private readonly Dictionary<string, ClaudeProcess> _processes = new Dictionary<string, ClaudeProcess>();
         private readonly ConcurrentQueue<KeyValuePair<string, string>> _pendingStdout = new ConcurrentQueue<KeyValuePair<string, string>>();
-        private readonly TaskCompletionSource<bool> _ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly Action _pageReady;
         private readonly CancellationTokenSource _disposal = new CancellationTokenSource(); // cancels long requests (builds, tests) when the window closes
         private int _stdoutFlushScheduled;
         private bool _disposed;
 
-        public HostBridge(CoreWebView2 webView)
+        /// <param name="webView">The WebView2 that hosts the page.</param>
+        /// <param name="pageReady">Called on the UI thread when the page says hello (it can then receive commands).</param>
+        public HostBridge(CoreWebView2 webView, Action pageReady)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             _webView = webView;
+            _pageReady = pageReady;
             _handlers = CreateHandlers();
             _webView.WebMessageReceived += OnWebMessageReceived;
 
@@ -51,9 +54,6 @@ namespace ClaudeForVisualStudio.Bridge
             DebuggerService.Instance.ExceptionCaught += OnDebugException;
             DebuggerService.Instance.Resumed += OnDebugResumed;
         }
-
-        /// <summary>Completes when the page has said hello.</summary>
-        public Task Ready => _ready.Task;
 
         private static GeneralOptions Options => ClaudeForVisualStudioPackage.Instance?.Options ?? new GeneralOptions();
 
@@ -119,40 +119,40 @@ namespace ClaudeForVisualStudio.Bridge
 
                 // Editor
                 ["readFile"] = ReadFileAsync,
-                ["openFile"] = m =>
+                ["openFile"] = async m =>
                 {
-                    ThreadHelper.ThrowIfNotOnUIThread();
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                     EditorService.Instance.OpenFile(PathUtilities.Resolve((string)m["path"], Cwd(m)), (int?)m["line"]);
-                    return NoResult;
+                    return null;
                 },
-                ["openDiff"] = m =>
+                ["openDiff"] = async m =>
                 {
-                    ThreadHelper.ThrowIfNotOnUIThread();
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                     EditorService.Instance.OpenDiff(PathUtilities.Resolve((string)m["path"], Cwd(m)), (string)m["original"], (string)m["modified"], (string)m["title"]);
-                    return NoResult;
+                    return null;
                 },
-                ["insertText"] = m =>
+                ["insertText"] = async m =>
                 {
-                    ThreadHelper.ThrowIfNotOnUIThread();
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                     EditorService.Instance.InsertText((string)m["text"] ?? string.Empty);
-                    return NoResult;
+                    return null;
                 },
-                ["getErrors"] = m =>
+                ["getErrors"] = async m =>
                 {
-                    ThreadHelper.ThrowIfNotOnUIThread();
-                    return Task.FromResult<JToken>(EditorService.Instance.GetErrorList());
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                    return EditorService.Instance.GetErrorList();
                 },
-                ["attention"] = m =>
+                ["attention"] = async m =>
                 {
-                    ThreadHelper.ThrowIfNotOnUIThread();
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                     EditorService.Instance.RequestAttention();
-                    return NoResult;
+                    return null;
                 },
-                ["copy"] = m =>
+                ["copy"] = async m =>
                 {
-                    ThreadHelper.ThrowIfNotOnUIThread();
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                     System.Windows.Clipboard.SetText((string)m["text"] ?? string.Empty);
-                    return NoResult;
+                    return null;
                 },
                 ["openExternal"] = m => Done(() => WorkspaceService.OpenExternal((string)m["url"])),
 
@@ -165,10 +165,10 @@ namespace ClaudeForVisualStudio.Bridge
 
                 // Visual Studio tools (MCP server) and debugger
                 ["ide"] = async m => (await IdeToolDispatcher.CallAsync((string)m["tool"], m["args"] as JObject, Cwd(m), _disposal.Token)).ToJson(),
-                ["debugState"] = m =>
+                ["debugState"] = async m =>
                 {
-                    ThreadHelper.ThrowIfNotOnUIThread();
-                    return Task.FromResult<JToken>(DebuggerService.Instance.CaptureState(includeLocals: true));
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                    return DebuggerService.Instance.CaptureState(includeLocals: true);
                 },
 
                 // Git
@@ -201,13 +201,13 @@ namespace ClaudeForVisualStudio.Bridge
             CliLocator.Find(Options.ClaudePath)
             ?? throw new FileNotFoundException("Claude Code CLI not found. Install it with: npm install -g @anthropic-ai/claude-code");
 
-        private Task<JToken> HelloAsync(JObject message)
+        private async Task<JToken> HelloAsync(JObject message)
         {
-            ThreadHelper.ThrowIfNotOnUIThread();
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             var options = Options;
             var cli = CliLocator.Find(options.ClaudePath);
             var stored = SettingsStore.Load();
-            _ready.TrySetResult(true);
+            _pageReady?.Invoke();
 
             JToken StoredOr(string key, string fallback) => stored[key]?.Type == JTokenType.String ? stored[key] : fallback;
 
@@ -249,20 +249,22 @@ namespace ClaudeForVisualStudio.Bridge
 
             process.LineReceived += line => EnqueueStdout(sessionId, line);
             process.ErrorReceived += text => PostFromAnyThread(new JObject { ["type"] = "stderr", ["sid"] = sessionId, ["text"] = text });
-            process.Exited += code => ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
-            {
-                await Task.Delay(150); // let the last stdout lines through before announcing the exit
-                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-                if (_processes.TryGetValue(sessionId, out var current) && current == process)
-                {
-                    _processes.Remove(sessionId);
-                }
-
-                Post(new JObject { ["type"] = "exit", ["sid"] = sessionId, ["code"] = code });
-            }).FileAndForget("ClaudeForVisualStudio/ProcessExit");
+            process.Exited += code => RunInBackground(() => OnProcessExitedAsync(sessionId, process, code), "ProcessExit");
 
             _processes[sessionId] = process;
             return new JObject { ["pid"] = process.ProcessId, ["cliPath"] = cli.Path };
+        }
+
+        private async Task OnProcessExitedAsync(string sessionId, ClaudeProcess process, int code)
+        {
+            await Task.Delay(150); // let the last stdout lines through before announcing the exit
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (_processes.TryGetValue(sessionId, out var current) && current == process)
+            {
+                _processes.Remove(sessionId);
+            }
+
+            Post(new JObject { ["type"] = "exit", ["sid"] = sessionId, ["code"] = code });
         }
 
         private async Task<JToken> KillProcessAsync(JObject message)
@@ -296,7 +298,7 @@ namespace ClaudeForVisualStudio.Bridge
 
         private static async Task<JToken> SearchFilesAsync(JObject message)
         {
-            ThreadHelper.ThrowIfNotOnUIThread();
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             var root = (string)message["cwd"];
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
             {
@@ -328,39 +330,41 @@ namespace ClaudeForVisualStudio.Bridge
 
             var type = (string)message["type"];
             var id = (string)message["id"];
-            ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+            RunInBackground(() => HandleRequestAsync(type, id, message), "Message");
+        }
+
+        private async Task HandleRequestAsync(string type, string id, JObject message)
+        {
+            JObject reply;
+            try
             {
-                JObject reply;
-                try
-                {
-                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-                    if (type == null || !_handlers.TryGetValue(type, out var handler))
-                    {
-                        throw new NotSupportedException("Unknown request: " + type);
-                    }
-
-                    // Resolve the default working folder here, on the UI thread: handlers may read it from background threads.
-                    if (string.IsNullOrEmpty((string)message["cwd"]))
-                    {
-                        message["cwd"] = WorkspaceService.Instance.GetRoot();
-                    }
-
-                    var result = await handler(message);
-                    reply = new JObject { ["type"] = "response", ["id"] = id, ["ok"] = true, ["result"] = result ?? JValue.CreateNull() };
-                }
-                catch (Exception ex) when (!ex.IsCritical())
-                {
-                    // Any failure becomes an error reply; the page shows it and keeps working.
-                    ActivityLog.LogWarning("ClaudeForVisualStudio", $"{type}: {ex}");
-                    reply = new JObject { ["type"] = "response", ["id"] = id, ["ok"] = false, ["error"] = ex.Message };
-                }
-
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-                if (id != null)
+                if (type == null || !_handlers.TryGetValue(type, out var handler))
                 {
-                    Post(reply);
+                    throw new NotSupportedException("Unknown request: " + type);
                 }
-            }).FileAndForget("ClaudeForVisualStudio/Message");
+
+                // Resolve the default working folder here, on the UI thread: handlers may read it from background threads.
+                if (string.IsNullOrEmpty((string)message["cwd"]))
+                {
+                    message["cwd"] = WorkspaceService.Instance.GetRoot();
+                }
+
+                var result = await handler(message);
+                reply = new JObject { ["type"] = "response", ["id"] = id, ["ok"] = true, ["result"] = result ?? JValue.CreateNull() };
+            }
+            catch (Exception ex) when (!ex.IsCritical())
+            {
+                // Any failure becomes an error reply; the page shows it and keeps working.
+                ActivityLog.LogWarning("ClaudeForVisualStudio", $"{type}: {ex}");
+                reply = new JObject { ["type"] = "response", ["id"] = id, ["ok"] = false, ["error"] = ex.Message };
+            }
+
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (id != null)
+            {
+                Post(reply);
+            }
         }
 
         /// <summary>
@@ -375,26 +379,28 @@ namespace ClaudeForVisualStudio.Bridge
                 return;
             }
 
-            ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+            RunInBackground(FlushStdoutAsync, "Stdout");
+        }
+
+        private async Task FlushStdoutAsync()
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            Interlocked.Exchange(ref _stdoutFlushScheduled, 0);
+            var batches = new Dictionary<string, JArray>();
+            while (_pendingStdout.TryDequeue(out var item))
             {
-                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-                Interlocked.Exchange(ref _stdoutFlushScheduled, 0);
-                var batches = new Dictionary<string, JArray>();
-                while (_pendingStdout.TryDequeue(out var item))
+                if (!batches.TryGetValue(item.Key, out var lines))
                 {
-                    if (!batches.TryGetValue(item.Key, out var lines))
-                    {
-                        batches[item.Key] = lines = new JArray();
-                    }
-
-                    lines.Add(item.Value);
+                    batches[item.Key] = lines = new JArray();
                 }
 
-                foreach (var batch in batches)
-                {
-                    Post(new JObject { ["type"] = "stdoutBatch", ["sid"] = batch.Key, ["lines"] = batch.Value });
-                }
-            }).FileAndForget("ClaudeForVisualStudio/Stdout");
+                lines.Add(item.Value);
+            }
+
+            foreach (var batch in batches)
+            {
+                Post(new JObject { ["type"] = "stdoutBatch", ["sid"] = batch.Key, ["lines"] = batch.Value });
+            }
         }
 
         private void Post(JObject message)
@@ -415,13 +421,20 @@ namespace ClaudeForVisualStudio.Bridge
             }
         }
 
-        private void PostFromAnyThread(JObject message)
+        /// <summary>Posts a message from any thread (CLI pumps, theme events).</summary>
+        private void PostFromAnyThread(JObject message) => RunInBackground(() => PostOnMainThreadAsync(message), "Post");
+
+        /// <summary>
+        /// Starts work that nobody awaits (event handlers, posts from background threads). Failures are
+        /// reported to Visual Studio's telemetry and activity log instead of being lost or crashing the IDE.
+        /// </summary>
+        private static void RunInBackground(Func<Task> work, string name) =>
+            ThreadHelper.JoinableTaskFactory.RunAsync(work).FileAndForget("ClaudeForVisualStudio/" + name);
+
+        private async Task PostOnMainThreadAsync(JObject message)
         {
-            ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
-            {
-                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-                Post(message);
-            }).FileAndForget("ClaudeForVisualStudio/Post");
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            Post(message);
         }
 
         private void OnEditorContextChanged(JObject context)

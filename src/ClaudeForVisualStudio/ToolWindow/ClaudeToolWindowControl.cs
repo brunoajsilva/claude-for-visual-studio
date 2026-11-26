@@ -23,7 +23,7 @@ namespace ClaudeForVisualStudio.ToolWindow
 
         private readonly WebView2 _webView;
         private readonly TextBlock _status;
-        private readonly TaskCompletionSource<bool> _ready = new TaskCompletionSource<bool>();
+        private readonly TaskCompletionSource<bool> _ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         private HostBridge _bridge;
         private bool _initializationStarted;
 
@@ -76,6 +76,7 @@ namespace ClaudeForVisualStudio.ToolWindow
 
         public void Dispose()
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             _bridge?.Dispose();
             _webView.Dispose();
         }
@@ -117,7 +118,7 @@ namespace ClaudeForVisualStudio.ToolWindow
                 ConfigureSettings(core);
                 ConfigureNavigation(core);
 
-                _bridge = new HostBridge(core);
+                _bridge = new HostBridge(core, pageReady: () => _ready.TrySetResult(true));
                 core.NavigationCompleted += OnFirstNavigationCompleted;
                 core.Navigate($"https://{VirtualHost}/index.html?lang={UiLanguage()}");
             }
@@ -187,8 +188,7 @@ namespace ClaudeForVisualStudio.ToolWindow
             _webView.Visibility = Visibility.Visible;
             _status.Visibility = Visibility.Collapsed;
 
-            // The page is only usable after its "hello"; the bridge reports that.
-            _bridge.Ready.ContinueWith(_ => _ready.TrySetResult(true), TaskScheduler.Default);
+            // The page becomes usable when it says hello; the bridge then completes _ready.
         }
 
         private void ShowStatus(string text)

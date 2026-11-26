@@ -60,8 +60,8 @@ namespace ClaudeForVisualStudio.IdeTools
 
             _events = Dte.Events.DebuggerEvents;
             _events.OnEnterBreakMode += OnEnterBreakMode;
-            _events.OnEnterRunMode += reason => ClearException();
-            _events.OnEnterDesignMode += reason => ClearException();
+            _events.OnEnterRunMode += OnLeaveBreakMode;
+            _events.OnEnterDesignMode += OnLeaveBreakMode;
         }
 
         /// <summary>The current debugger state, or null when the debugger is not paused.</summary>
@@ -200,6 +200,7 @@ namespace ClaudeForVisualStudio.IdeTools
 
         private static JObject CaptureException(Debugger debugger)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             // $exception is the managed debugger's pseudo-variable for the current exception.
             var exception = TryEvaluate(debugger, "$exception");
             if (exception == null || string.IsNullOrEmpty(exception.Type))
@@ -226,6 +227,7 @@ namespace ClaudeForVisualStudio.IdeTools
 
         private static JArray CaptureFrames(Debugger debugger, string root)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             var frames = new JArray();
             try
             {
@@ -257,6 +259,7 @@ namespace ClaudeForVisualStudio.IdeTools
 
         private static JArray CaptureLocals(Debugger debugger)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             var locals = new JArray();
             try
             {
@@ -272,6 +275,7 @@ namespace ClaudeForVisualStudio.IdeTools
 
         private static void CaptureLocalsInto(Debugger debugger, JArray locals)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             foreach (Expression local in debugger.CurrentStackFrame.Locals)
             {
                 if (locals.Count >= MaxLocals)
@@ -317,6 +321,7 @@ namespace ClaudeForVisualStudio.IdeTools
 
         private static Expression TryEvaluate(Debugger debugger, string expression)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             try
             {
                 var result = debugger.GetExpression(expression, false, EvaluationTimeoutMs);
@@ -399,8 +404,15 @@ namespace ClaudeForVisualStudio.IdeTools
             }
         }
 
+        private void OnLeaveBreakMode(dbgEventReason reason)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            ClearException();
+        }
+
         private void ClearException()
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             if (LastException == null)
             {
                 return;

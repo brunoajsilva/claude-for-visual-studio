@@ -375,7 +375,11 @@ namespace ClaudeForVisualStudio.IdeTools
 
         private static async Task WaitAsync(Task task, TimeSpan timeout, CancellationToken cancellationToken)
         {
+            // The task comes from a TaskCompletionSource (RunContinuationsAsynchronously) completed by the
+            // OnBuildDone event; it never needs the UI thread to complete, so awaiting it cannot deadlock.
+#pragma warning disable VSTHRD003 // Avoid awaiting foreign Tasks
             var finished = await Task.WhenAny(task, Task.Delay(timeout, cancellationToken));
+#pragma warning restore VSTHRD003
             cancellationToken.ThrowIfCancellationRequested();
             if (finished != task)
             {

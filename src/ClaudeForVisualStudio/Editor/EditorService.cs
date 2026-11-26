@@ -51,7 +51,7 @@ namespace ClaudeForVisualStudio.Editor
                 return;
             }
 
-            _pollTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (s, e) => Poll(), Dispatcher.CurrentDispatcher);
+            _pollTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, OnPollTimerTick, Dispatcher.CurrentDispatcher);
             _pollTimer.Start();
         }
 
@@ -243,6 +243,12 @@ namespace ClaudeForVisualStudio.Editor
             {
                 // Best effort: the main window is not available (shutting down).
             }
+        }
+
+        private void OnPollTimerTick(object sender, EventArgs e)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread(); // DispatcherTimer ticks on the dispatcher that created it: the UI thread
+            Poll();
         }
 
         private void Poll()
