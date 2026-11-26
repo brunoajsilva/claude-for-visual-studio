@@ -266,9 +266,23 @@
 
     activityState() {
       const s = this.s;
-      if (!s.turnStart || s.status !== 'busy' || s.permissions.size) return null;
+      if (s.permissions.size) return null;
+      const background = s.backgroundAgents();
+      if (!s.turnStart) {
+        // The turn ended but agents launched in the background are still working: say so,
+        // otherwise the conversation looks finished while work is going on.
+        if (!background.length || s.status === 'exited' || s.status === 'error') return null;
+        return {
+          label: CV.t.actBackground(background.length),
+          hues: background.slice(0, 6).map((a) => a.hue),
+          since: Math.min(...background.map((a) => a.startedAt)),
+          hint: CV.t.actBackgroundHint,
+          background: true,
+        };
+      }
+      if (s.status !== 'busy') return null;
       for (const t of s.tools.values()) if (!t.agent && !t.hidden && !t.agentRef && t.status === 'running') return null;
-      for (const a of s.agents.values()) if (a.status === 'running') return null;
+      for (const a of s.agents.values()) if (a.status === 'running' && !a.background) return null;
       const items = s.items.filter((i) => !i.hidden && i.kind !== 'system');
       if (items.some((i) => i.streaming)) return null;
       const last = items[items.length - 1];
@@ -293,16 +307,19 @@
       const st = this.activityState();
       const box = this.activity;
       if (!st) { box.hidden = true; this._actKey = null; return; }
-      const key = st.label + '|' + (st.hues || []).join(',');
+      const key = st.label + '|' + (st.hues || []).join(',') + (st.background ? '|bg' : '');
       if (key !== this._actKey) {
         this._actKey = key;
         clear(box);
-        box.append(mergeViz(st.hues), el('span.act-label.shimmer', st.label), el('span.act-time'), el('span.act-hint'));
-        box.classList.toggle('merging', !!st.hues);
+        const label = el('span.act-label.shimmer', st.label);
+        if (st.background) label.addEventListener('click', () => CV.app.showAgents(this.s));
+        box.append(mergeViz(st.hues), label, el('span.act-time'), el('span.act-hint'));
+        box.classList.toggle('merging', !!st.hues && !st.background);
+        box.classList.toggle('background', !!st.background);
       }
       const secs = Math.max(0, (Date.now() - st.since) / 1000);
       box.querySelector('.act-time').textContent = secs >= 2 ? fmtDuration(secs * 1000) : '';
-      box.querySelector('.act-hint').textContent = secs >= 45 ? CV.t.actSlow : '';
+      box.querySelector('.act-hint').textContent = st.hint || (secs >= 45 ? CV.t.actSlow : '');
       const wasHidden = box.hidden;
       box.hidden = false;
       if (wasHidden) this.scroll();
@@ -421,6 +438,7 @@
         case 'result': {
           if (it.isError) return el('div.notice.notice-error', icon('x'), el('span', it.text || CV.t.error));
           const parts = [it.interrupted ? CV.t.interrupted : CV.t.turnDone(fmtDuration(it.durationMs), it.cost ? fmtCost(it.cost) : '')];
+          if (it.background && !it.interrupted) parts.push(' · ' + CV.t.turnDoneBackground(it.background));
           return el('div.turn-end' + (it.interrupted ? '.interrupted' : ''), el('span', parts.join('')));
         }
         case 'system': {

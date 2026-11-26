@@ -100,6 +100,7 @@ CV.i18n.register('pt-PT', {
   todoProgress: (done, total) => `${done} de ${total} feitas`,
   interrupted: 'Interrompido por ti',
   turnDone: (duration, cost) => `Concluído em ${duration}${cost ? ` · ${cost}` : ''}`,
+  turnDoneBackground: (n) => (n === 1 ? '1 agente ainda a trabalhar' : `${n} agentes ainda a trabalhar`),
   copy: 'Copiar',
   insert: 'Inserir no editor',
   showMore: (n) => `Mostrar mais ${n} linhas`,
@@ -178,6 +179,12 @@ CV.i18n.register('pt-PT', {
   actAfterTool: (verb) => `A analisar o resultado (${verb.toLowerCase()})`,
   actStarting: 'A pensar no teu pedido',
   actWorking: 'A trabalhar',
+  actBackground: (n) => (n === 1 ? '1 agente a trabalhar em segundo plano' : `${n} agentes a trabalhar em segundo plano`),
+  actBackgroundHint: 'O Claude continua quando terminarem. Podes continuar a escrever.',
+  bgWorking: 'A trabalhar em segundo plano…',
+  bgChip: 'segundo plano',
+  bgChipTitle: 'Corre em segundo plano: a conversa pode continuar enquanto trabalha',
+  bgResumed: 'Os agentes em segundo plano terminaram: o Claude continua.',
   actSlow: 'Tarefas grandes podem demorar a primeira resposta',
 
   // Context and usage

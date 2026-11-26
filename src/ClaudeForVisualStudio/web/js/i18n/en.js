@@ -101,6 +101,7 @@ CV.i18n.register('en', {
   todoProgress: (done, total) => `${done} of ${total} done`,
   interrupted: 'Interrupted by you',
   turnDone: (duration, cost) => `Done in ${duration}${cost ? ` · ${cost}` : ''}`,
+  turnDoneBackground: (n) => (n === 1 ? '1 agent still working' : `${n} agents still working`),
   copy: 'Copy',
   insert: 'Insert in editor',
   showMore: (n) => `Show ${n} more lines`,
@@ -179,6 +180,12 @@ CV.i18n.register('en', {
   actAfterTool: (verb) => `Analysing the result (${verb.toLowerCase()})`,
   actStarting: 'Thinking about your request',
   actWorking: 'Working',
+  actBackground: (n) => (n === 1 ? '1 agent working in the background' : `${n} agents working in the background`),
+  actBackgroundHint: 'Claude continues when they finish. You can keep writing.',
+  bgWorking: 'Working in the background…',
+  bgChip: 'background',
+  bgChipTitle: 'Runs in the background: the conversation can go on while it works',
+  bgResumed: 'Background agents reported back: Claude continues.',
   actSlow: 'Large tasks can take a while to get the first response',
 
   // Context and usage

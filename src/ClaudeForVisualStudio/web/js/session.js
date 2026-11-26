@@ -3,6 +3,14 @@
 (function () {
   const { uid, Emitter, isAgentTool, toolKind, resultText, toolSummary } = CV.util;
 
+  // True when the Agent tool only launched the agent (run_in_background) instead of waiting for it.
+  function isBackgroundLaunch(t) {
+    if (t.input && t.input.run_in_background === true) return true;
+    const st = t.structured;
+    if (st && typeof st === 'object' && (st.status === 'async_launched' || st.isAsync === true)) return true;
+    return /^async agent launched/i.test((t.result || '').trim());
+  }
+
   let hueCounter = 0;
   CV.nextHue = () => CV.util.hueFor(hueCounter++);
 
@@ -260,9 +268,15 @@
           return;
         }
         case 'keep_alive': return;
-        case 'system': return this.onSystem(m);
-        case 'stream_event': return this.onStream(m);
-        case 'assistant': return this.onAssistant(m);
+        case 'system':
+          if (m.subtype === 'init') this.beginTurnIfIdle();
+          return this.onSystem(m);
+        case 'stream_event':
+          if (!m.parent_tool_use_id) this.beginTurnIfIdle();
+          return this.onStream(m);
+        case 'assistant':
+          if (!m.parent_tool_use_id) this.beginTurnIfIdle();
+          return this.onAssistant(m);
         case 'user': return this.onUser(m);
         case 'result': return this.onResult(m);
         case 'rate_limit_event':
@@ -276,6 +290,21 @@
         }
         default: return;
       }
+    }
+
+    // Claude can start a turn without a user message: when background agents report back,
+    // the CLI hands their results to the model, which carries on by itself.
+    beginTurnIfIdle() {
+      if (this.turnStart || this.status === 'starting' || this.status === 'exited') return;
+      this.turnStart = Date.now();
+      this.turnEdits = 0;
+      if (this._backgroundSeen) this.addItem({ kind: 'system', level: 'info', text: CV.t.bgResumed });
+      this.refreshStatus();
+    }
+
+    // Top-level agents still running after the turn that launched them ended (run_in_background).
+    backgroundAgents() {
+      return [...this.agents.values()].filter((a) => a.background && a.status === 'running');
     }
 
     onControlRequest(m) {
@@ -367,6 +396,7 @@
           if (!a) return;
           if (m.usage) { a.tokens = m.usage.total_tokens || a.tokens; a.toolUses = Math.max(a.toolUses, m.usage.tool_uses || 0); }
           if (m.summary) a.summary = m.summary;
+          if (!a.result && m.summary) a.result = m.summary;
           this.finishAgent(a, m.status === 'completed' ? 'done' : m.status === 'stopped' ? 'stopped' : 'failed');
           return;
         }
@@ -586,6 +616,7 @@
       for (const tk of a.ticks) tk.done = true;
       this.emit('agent', a);
       this.emit('agents');
+      if (a.background) this.emit('activity');
     }
 
     setTodos(todos) {
@@ -608,6 +639,18 @@
         if (m.tool_use_result !== undefined) t.structured = m.tool_use_result;
         if (t.tick) t.tick.done = true;
         if (t.tick && b.is_error) t.tick.error = true;
+        if (t.agentRef && !b.is_error && isBackgroundLaunch(t)) {
+          // The Agent tool returned right away: the agent keeps running and reports back later
+          // through task_progress / task_notification. Keep its lane live.
+          const a = t.agentRef;
+          a.background = true;
+          this._backgroundSeen = true;
+          this.emit('agent', a);
+          this.emit('agents');
+          if (!a.parent) { const sw = this.items.find((i) => i.kind === 'swarm' && i.agents.includes(a)); if (sw) this.emit('update', sw); }
+          this.emitTool(t);
+          continue;
+        }
         if (t.agentRef) {
           const a = t.agentRef;
           a.result = t.result;
@@ -648,6 +691,7 @@
         durationMs: dur,
         cost: this.cost,
         interrupted,
+        background: this.backgroundAgents().length,
         isError: isError && !interrupted,
         text: isError && !interrupted ? (m.result || (m.errors || []).join('\n') || m.subtype) : null,
       });

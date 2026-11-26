@@ -27,6 +27,7 @@
   function activityText(a) {
     if (a.waiting) return CV.t.waiting;
     if (a.status === 'running') {
+      if (a.background) return a.lastTool ? `${toolLabel(a.lastTool)} · ${CV.t.bgChip}` : a.summary || CV.t.bgWorking;
       if (a.lastTool) return `${toolLabel(a.lastTool)} ${a.lastToolSummary || ''}`.trim();
       return CV.t.thinking + '…';
     }
@@ -60,13 +61,15 @@
     const state = agentState(a);
     const elapsed = (a.endedAt || Date.now()) - a.startedAt;
     const depth = opts.depth || 0;
-    const row = el('button.lane.lane-' + state + (opts.compact ? '.compact' : ''), {
+    const background = a.background && a.status === 'running';
+    const row = el('button.lane.lane-' + state + (opts.compact ? '.compact' : '') + (background ? '.lane-bg' : ''), {
       style: Object.assign(hueStyle(a.hue), depth ? { '--depth': String(depth) } : {}),
-      title: a.prompt ? truncate(a.prompt, 400) : a.description,
+      title: (background ? CV.t.bgChipTitle + '\n\n' : '') + (a.prompt ? truncate(a.prompt, 400) : a.description),
       onclick: () => A.openDrawer(a),
     });
     const label = el('div.lane-label',
-      el('div.lane-title', A.statusGlyph(state), el('span.lane-name', a.description), a.subagentType && a.subagentType !== 'general-purpose' ? el('span.chip.chip-type', a.subagentType) : null),
+      el('div.lane-title', A.statusGlyph(state), el('span.lane-name', a.description),
+        a.subagentType && a.subagentType !== 'general-purpose' ? el('span.chip.chip-type', a.subagentType) : null),
       el('div.lane-activity', activityText(a))
     );
     const meta = el('div.lane-meta',

@@ -158,7 +158,7 @@
       s.on('todos', () => isCur() && this.composer.renderTodos());
       s.on('turnEnd', () => { if (isCur()) this.composer.renderTodos(); });
       s.on('agent', (a) => { agentsDirty(); if (CV.agentsUI.drawerAgent() === a) CV.agentsUI.renderDrawer(); });
-      s.on('agents', agentsDirty);
+      s.on('agents', () => { agentsDirty(); this.renderTabs(); });
       s.on('activity', agentsDirty);
       s.on('attention', () => CV.host.send('attention', {})); // the banner at the top already shows who is waiting
       s.on('fatal', (msg) => {
@@ -241,7 +241,7 @@
       clear(this.tabs);
       for (const s of this.sessions) {
         const tab = el('div.tab' + (s === this.current ? '.active' : ''), { role: 'tab', 'aria-selected': String(s === this.current), style: { '--h': String(s.hue) }, title: s.title + (s.worktree ? `\n${CV.t.worktreeBadge}: ${s.worktree.branch}` : '') },
-          el('span.tab-status.ts-' + s.status),
+          el('span.tab-status.ts-' + (s.status === 'idle' && s.backgroundAgents().length ? 'background' : s.status)),
           el('span.tab-title', s.title),
           s.worktree ? icon('branch', 'tab-branch') : null,
           this.sessions.length > 1 || s.items.length ? el('button.tab-close', { title: CV.t.closeSession, onclick: (e) => { e.stopPropagation(); this.closeSession(s); } }, icon('close')) : null

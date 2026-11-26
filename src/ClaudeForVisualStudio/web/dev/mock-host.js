@@ -274,6 +274,7 @@ public class OrderService
         // Scenario selection accepts English and Portuguese prompts, matching the UI languages.
         if (/referenc|refer[eê]ncia/i.test(prompt)) this.referencesScenario();
         else if (/^(The build failed|The tests failed|A compilação falhou|Os testes falharam)/.test(prompt)) this.fixScenario();
+        else if (/background|segundo plano/i.test(prompt)) this.backgroundScenario();
         else if (/agent|paralel|parallel/i.test(prompt)) this.parallelScenario();
         else if (/plano|plan/i.test(prompt)) this.planScenario();
         else this.editScenario(prompt);
@@ -486,6 +487,43 @@ public class OrderService
           });
         };
         this.later(tt, () => runStep(0));
+      });
+    }
+
+    // Agents launched with run_in_background: the Agent tool returns at once, the turn ends,
+    // the agents keep reporting progress, and Claude starts a new turn by itself when they finish.
+    backgroundScenario() {
+      const m1 = this.startMsg(100);
+      let t = this.streamText(m1, 0, 'I will regenerate the two groups in the background, each in its own worktree:', 150);
+      const agents = [
+        { id: 'toolu_B1', d: 'Regenerate group A', dur: 9000, tools: ['Bash', 'Read', 'Bash', 'Edit', 'Bash'], result: 'Group A regenerated and built: 3 projects, 0 errors.' },
+        { id: 'toolu_B2', d: 'Regenerate group B', dur: 13000, tools: ['Bash', 'Grep', 'Read', 'Bash', 'Bash', 'Edit', 'Bash'], result: 'Group B regenerated and built: 4 projects, 0 errors.' },
+      ];
+      agents.forEach((a, i) => {
+        const input = { description: a.d, subagent_type: 'general-purpose', prompt: 'Regenerate and build ' + a.d.toLowerCase() + '.', run_in_background: true };
+        this.toolUse(m1, 1 + i, a.id, 'Agent', input, t + 80 + i * 60);
+        this.later(t + 140 + i * 60, () => this.out({ type: 'system', subtype: 'task_started', task_id: 'task_' + a.id, tool_use_id: a.id, description: a.d, subagent_type: 'general-purpose', is_backgrounded: true }));
+        this.toolResult(a.id, [{ type: 'text', text: 'Async agent launched successfully. (This tool result is informational: the agent runs in the background and you will be notified when it finishes.)' }], t + 260 + i * 60);
+      });
+      const m2 = this.startMsg(t + 500);
+      t = this.streamText(m2, 0, 'Both agents are running in the background. I will bring their results together when they report back.', t + 550);
+      this.finish(t + 80, 4000);
+
+      let pending = agents.length;
+      agents.forEach((a) => {
+        const gap = a.dur / (a.tools.length + 1);
+        a.tools.forEach((name, k) => this.later(t + gap * (k + 1), () => this.out({ type: 'system', subtype: 'task_progress', task_id: 'task_' + a.id, tool_use_id: a.id, description: a.d, last_tool_name: name, usage: { total_tokens: 3000 * (k + 1), tool_uses: k + 1, duration_ms: gap * (k + 1) } })));
+        this.later(t + a.dur, () => {
+          this.out({ type: 'system', subtype: 'task_notification', task_id: 'task_' + a.id, tool_use_id: a.id, status: 'completed', summary: a.result, output_file: '', usage: { total_tokens: 3000 * a.tools.length + 2000, tool_uses: a.tools.length, duration_ms: a.dur } });
+          if (--pending === 0) {
+            this.later(1200, () => {
+              this.out({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', permissionMode: this.mode, tools: [] });
+              const m3 = this.startMsg(100);
+              const t3 = this.streamText(m3, 0, 'Both groups were regenerated and build without errors. I will now run the full solution build to confirm nothing else broke.', 150);
+              this.finish(t3 + 100, 3000);
+            });
+          }
+        });
       });
     }
 
