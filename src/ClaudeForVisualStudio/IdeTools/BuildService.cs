@@ -14,6 +14,7 @@ using EnvDTE;
 using EnvDTE80;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
+using Microsoft.VisualStudio.Threading;
 using Newtonsoft.Json.Linq;
 
 namespace ClaudeForVisualStudio.IdeTools
@@ -237,7 +238,7 @@ namespace ClaudeForVisualStudio.IdeTools
                 {
                     document = XDocument.Load(file);
                 }
-                catch (Exception ex) when (!ex.IsCritical())
+                catch (Exception ex) when (!ex.IsCriticalFailure())
                 {
                     continue; // incomplete or locked .trx file
                 }
@@ -300,7 +301,7 @@ namespace ClaudeForVisualStudio.IdeTools
                         fileChange.SyncFile(document.FullName);
                     }
                 }
-                catch (Exception ex) when (!ex.IsCritical())
+                catch (Exception ex) when (!ex.IsCriticalFailure())
                 {
                     // Some document windows (designers, closing documents) throw from FullName; skip them.
                 }
@@ -323,7 +324,7 @@ namespace ClaudeForVisualStudio.IdeTools
                 {
                     fullName = project.FullName ?? string.Empty;
                 }
-                catch (Exception ex) when (!ex.IsCritical())
+                catch (Exception ex) when (!ex.IsCriticalFailure())
                 {
                     continue; // unloaded projects throw from FullName
                 }
@@ -407,7 +408,7 @@ namespace ClaudeForVisualStudio.IdeTools
             {
                 process.Kill();
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // Already exited, or access denied while exiting.
             }
@@ -419,7 +420,7 @@ namespace ClaudeForVisualStudio.IdeTools
             {
                 Directory.Delete(directory, true);
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // A test host may still hold a file; %TEMP% is cleaned eventually.
             }

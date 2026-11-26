@@ -111,14 +111,14 @@ namespace ClaudeForVisualStudio.Editor
             }
 
             var dte = Dte;
-            dte.ItemOperations.OpenFile(path, Constants.vsViewKindTextView);
+            dte.ItemOperations.OpenFile(path, EnvDTE.Constants.vsViewKindTextView);
             if (line.HasValue && line.Value > 0 && dte.ActiveDocument?.Selection is TextSelection selection)
             {
                 try
                 {
                     selection.GotoLine(line.Value, false);
                 }
-                catch (Exception ex) when (!ex.IsCritical())
+                catch (Exception ex) when (!ex.IsCriticalFailure())
                 {
                     // The line is past the end of the file, or the document is not a text view.
                 }
@@ -194,7 +194,7 @@ namespace ClaudeForVisualStudio.Editor
                 {
                     item = items.Item(i);
                 }
-                catch (Exception ex) when (!ex.IsCritical())
+                catch (Exception ex) when (!ex.IsCriticalFailure())
                 {
                     continue; // the Error List changed while it was being read
                 }
@@ -239,7 +239,7 @@ namespace ClaudeForVisualStudio.Editor
                 };
                 NativeMethods.FlashWindowEx(ref info);
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // Best effort: the main window is not available (shutting down).
             }
@@ -268,7 +268,7 @@ namespace ClaudeForVisualStudio.Editor
                 _lastContextKey = key;
                 ContextChanged?.Invoke(context ?? new JObject());
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // Documents that are closing, or that are not text documents, can throw from DTE; try again on the next tick.
             }

@@ -22,7 +22,7 @@ namespace ClaudeForVisualStudio.Services
             {
                 return File.Exists(FilePath) ? JObject.Parse(File.ReadAllText(FilePath)) : new JObject();
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 return new JObject();
             }
@@ -41,7 +41,7 @@ namespace ClaudeForVisualStudio.Services
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
                 File.WriteAllText(FilePath, persisted.ToString());
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // Preferences are a convenience; failing to save them is not worth interrupting the user.
             }

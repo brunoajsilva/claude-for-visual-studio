@@ -11,7 +11,7 @@ namespace ClaudeForVisualStudio.Infrastructure
         /// True for exceptions that signal a corrupted process and must not be swallowed.
         /// Everything else can be caught in best-effort code (timers, event handlers, background threads, cleanup).
         /// </summary>
-        public static bool IsCritical(this Exception exception) =>
+        public static bool IsCriticalFailure(this Exception exception) =>
             exception is OutOfMemoryException
             || exception is StackOverflowException
             || exception is AccessViolationException

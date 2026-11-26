@@ -183,7 +183,7 @@ namespace ClaudeForVisualStudio.Infrastructure
             {
                 process.Kill();
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // Already exited, or access denied while exiting.
             }

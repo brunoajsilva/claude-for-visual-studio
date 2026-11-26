@@ -249,7 +249,7 @@ namespace ClaudeForVisualStudio.IdeTools
                     frames.Add(entry);
                 }
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // The debugger can refuse to walk some stacks (native frames, no current thread); keep what was read.
             }
@@ -265,7 +265,7 @@ namespace ClaudeForVisualStudio.IdeTools
             {
                 CaptureLocalsInto(debugger, locals);
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // Locals are not available in every frame (optimized or native code); keep what was read.
             }
@@ -327,7 +327,7 @@ namespace ClaudeForVisualStudio.IdeTools
                 var result = debugger.GetExpression(expression, false, EvaluationTimeoutMs);
                 return result != null && result.IsValidValue ? result : null;
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 return null; // not a managed exception, or the evaluation timed out
             }
@@ -397,7 +397,7 @@ namespace ClaudeForVisualStudio.IdeTools
                 LastException = state;
                 ExceptionCaught?.Invoke(state);
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // Debugger event handler: never let an exception escape into Visual Studio.
                 ActivityLog.LogWarning("ClaudeForVisualStudio", "Could not read the exception: " + ex.Message);

@@ -96,7 +96,7 @@ namespace ClaudeForVisualStudio.ToolWindow
             }
 
             _initializationStarted = true;
-            ThreadHelper.JoinableTaskFactory.RunAsync(InitializeAsync).FileAndForget("ClaudeForVisualStudio/WebView");
+            BackgroundWork.Start(InitializeAsync, "WebView");
         }
 
         private async Task InitializeAsync()
@@ -127,7 +127,7 @@ namespace ClaudeForVisualStudio.ToolWindow
                 ShowStatus("This window needs the Microsoft Edge WebView2 Runtime. Install it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and restart Visual Studio.");
                 _ready.TrySetException(new InvalidOperationException("WebView2 Runtime is missing."));
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 ShowStatus("Could not open the Claude window: " + ex.Message);
                 ActivityLog.LogError("ClaudeForVisualStudio", ex.ToString());

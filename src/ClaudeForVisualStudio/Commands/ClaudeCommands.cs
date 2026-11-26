@@ -84,7 +84,7 @@ namespace ClaudeForVisualStudio.Commands
                     await _package.JoinableTaskFactory.SwitchToMainThreadAsync();
                     action(control);
                 }
-                catch (Exception ex) when (!ex.IsCritical())
+                catch (Exception ex) when (!ex.IsCriticalFailure())
                 {
                     await _package.JoinableTaskFactory.SwitchToMainThreadAsync();
                     ActivityLog.LogError("ClaudeForVisualStudio", ex.ToString());

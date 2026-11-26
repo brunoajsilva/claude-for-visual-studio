@@ -61,7 +61,7 @@ namespace ClaudeForVisualStudio.Infrastructure
             {
                 AssignProcessToJobObject(_handle, process.Handle);
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // Best effort: the process may already have exited.
             }

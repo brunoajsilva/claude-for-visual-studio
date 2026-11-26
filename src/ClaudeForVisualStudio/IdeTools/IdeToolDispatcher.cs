@@ -56,7 +56,7 @@ namespace ClaudeForVisualStudio.IdeTools
             {
                 return IdeToolResult.Failure("Cancelled.");
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // Tool failures are reported to Claude as tool errors, so it can adjust the call.
                 return IdeToolResult.Failure(ex.Message);

@@ -49,7 +49,7 @@ namespace ClaudeForVisualStudio.Services
                             ["cwd"] = workingDirectory,
                         });
                     }
-                    catch (Exception ex) when (!ex.IsCritical())
+                    catch (Exception ex) when (!ex.IsCriticalFailure())
                     {
                         // One unreadable session file should not hide the others.
                     }
@@ -157,7 +157,7 @@ namespace ClaudeForVisualStudio.Services
                     }
                 }
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 return null; // locked, unreadable or in an unexpected format
             }

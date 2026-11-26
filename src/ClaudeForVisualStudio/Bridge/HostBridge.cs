@@ -93,7 +93,7 @@ namespace ClaudeForVisualStudio.Bridge
                 {
                     process.Dispose();
                 }
-                catch (Exception ex) when (!ex.IsCritical())
+                catch (Exception ex) when (!ex.IsCriticalFailure())
                 {
                     // Closing the window must not fail because one process could not be stopped cleanly.
                 }
@@ -114,7 +114,7 @@ namespace ClaudeForVisualStudio.Bridge
 
                 // Claude Code processes
                 ["startProcess"] = StartProcessAsync,
-                ["write"] = m => Done(() => WithProcess(m, p => p.Write((string)m["data"]))),
+                ["write"] = m => CompleteAsync(() => WithProcess(m, p => p.Write((string)m["data"]))),
                 ["kill"] = KillProcessAsync,
 
                 // Editor
@@ -154,14 +154,14 @@ namespace ClaudeForVisualStudio.Bridge
                     System.Windows.Clipboard.SetText((string)m["text"] ?? string.Empty);
                     return null;
                 },
-                ["openExternal"] = m => Done(() => WorkspaceService.OpenExternal((string)m["url"])),
+                ["openExternal"] = m => CompleteAsync(() => WorkspaceService.OpenExternal((string)m["url"])),
 
                 // Workspace
                 ["searchFiles"] = SearchFilesAsync,
                 ["listHistory"] = async m => await Task.Run(() => SessionHistoryService.List(Cwd(m))),
                 ["loadHistory"] = async m => new JObject { ["lines"] = await Task.Run(() => SessionHistoryService.LoadTranscript(Cwd(m), (string)m["sessionId"])) },
                 ["createWorktree"] = async m => await WorkspaceService.Instance.CreateWorktreeAsync(Cwd(m), Options.WorktreeRoot),
-                ["saveSettings"] = m => Done(() => SettingsStore.Save(m["settings"] as JObject ?? new JObject())),
+                ["saveSettings"] = m => CompleteAsync(() => SettingsStore.Save(m["settings"] as JObject ?? new JObject())),
 
                 // Visual Studio tools (MCP server) and debugger
                 ["ide"] = async m => (await IdeToolDispatcher.CallAsync((string)m["tool"], m["args"] as JObject, Cwd(m), _disposal.Token)).ToJson(),
@@ -189,12 +189,11 @@ namespace ClaudeForVisualStudio.Bridge
             };
         }
 
-        private static Task<JToken> NoResult => Task.FromResult<JToken>(null);
-
-        private static Task<JToken> Done(Action action)
+        /// <summary>Runs a synchronous handler and returns an empty reply.</summary>
+        private static Task<JToken> CompleteAsync(Action action)
         {
             action();
-            return NoResult;
+            return Task.FromResult<JToken>(null);
         }
 
         private static CliInfo RequireCli() =>
@@ -211,7 +210,7 @@ namespace ClaudeForVisualStudio.Bridge
 
             JToken StoredOr(string key, string fallback) => stored[key]?.Type == JTokenType.String ? stored[key] : fallback;
 
-            return Task.FromResult<JToken>(new JObject
+            return new JObject
             {
                 ["cliFound"] = cli != null,
                 ["cliPath"] = cli?.Path,
@@ -227,7 +226,7 @@ namespace ClaudeForVisualStudio.Bridge
                     ["allowBypass"] = options.AllowBypassPermissions,
                     ["autoVerify"] = StoredOr("autoVerify", "build"),
                 },
-            });
+            };
         }
 
         private async Task<JToken> StartProcessAsync(JObject message)
@@ -353,7 +352,7 @@ namespace ClaudeForVisualStudio.Bridge
                 var result = await handler(message);
                 reply = new JObject { ["type"] = "response", ["id"] = id, ["ok"] = true, ["result"] = result ?? JValue.CreateNull() };
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // Any failure becomes an error reply; the page shows it and keeps working.
                 ActivityLog.LogWarning("ClaudeForVisualStudio", $"{type}: {ex}");
@@ -415,7 +414,7 @@ namespace ClaudeForVisualStudio.Bridge
             {
                 _webView.PostWebMessageAsJson(message.ToString(Formatting.None));
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // The WebView is closing.
             }
@@ -428,8 +427,7 @@ namespace ClaudeForVisualStudio.Bridge
         /// Starts work that nobody awaits (event handlers, posts from background threads). Failures are
         /// reported to Visual Studio's telemetry and activity log instead of being lost or crashing the IDE.
         /// </summary>
-        private static void RunInBackground(Func<Task> work, string name) =>
-            ThreadHelper.JoinableTaskFactory.RunAsync(work).FileAndForget("ClaudeForVisualStudio/" + name);
+        private static void RunInBackground(Func<Task> work, string name) => BackgroundWork.Start(work, name);
 
         private async Task PostOnMainThreadAsync(JObject message)
         {

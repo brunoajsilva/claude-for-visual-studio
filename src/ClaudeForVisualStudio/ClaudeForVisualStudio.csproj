@@ -60,6 +60,7 @@
     <Compile Include="IdeTools\IdeToolDispatcher.cs" />
     <Compile Include="IdeTools\IdeToolResult.cs" />
     <Compile Include="IdeTools\RoslynNavigator.cs" />
+    <Compile Include="Infrastructure\BackgroundWork.cs" />
     <Compile Include="Infrastructure\ExceptionExtensions.cs" />
     <Compile Include="Infrastructure\JobObject.cs" />
     <Compile Include="Infrastructure\NativeMethods.cs" />

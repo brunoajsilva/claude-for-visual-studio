@@ -375,7 +375,7 @@ namespace ClaudeForVisualStudio.Services
             {
                 Directory.Delete(directory, true);
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // Temporary files; Windows cleans %TEMP% eventually.
             }

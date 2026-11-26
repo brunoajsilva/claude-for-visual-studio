@@ -68,7 +68,7 @@ namespace ClaudeForVisualStudio.Services
                     return directory.TrimEnd('\\', '/');
                 }
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // The solution is loading or closing; fall back to the user folder.
             }
@@ -156,7 +156,7 @@ namespace ClaudeForVisualStudio.Services
             {
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // No browser registered, or the URL is malformed.
             }
@@ -226,7 +226,7 @@ namespace ClaudeForVisualStudio.Services
                     }
                 }
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // Skip folders we cannot read or that disappeared while walking.
             }

@@ -81,11 +81,7 @@ namespace ClaudeForVisualStudio.Cli
             }
             catch (InvalidOperationException)
             {
-                // Completed concurrently by Dispose.
-            }
-            catch (ObjectDisposedException)
-            {
-                // Disposed concurrently.
+                // Completed or disposed concurrently by Dispose (ObjectDisposedException is an InvalidOperationException).
             }
         }
 

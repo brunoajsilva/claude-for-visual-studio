@@ -87,7 +87,7 @@ namespace ClaudeForVisualStudio.Editor
                 var color = VSColorTheme.GetThemedColor(key);
                 return color.A == 0 ? fallback : color;
             }
-            catch (Exception ex) when (!ex.IsCritical())
+            catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 return fallback; // the color service is not ready (early startup or shutdown)
             }
