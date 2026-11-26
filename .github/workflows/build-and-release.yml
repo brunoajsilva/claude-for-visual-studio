@@ -67,7 +67,25 @@ jobs:
           Write-Host "Version $version"
 
       - name: Build
-        run: msbuild ClaudeForVisualStudio.sln /restore /m /p:Configuration=Release /p:DeployExtension=false /v:minimal
+        run: msbuild ClaudeForVisualStudio.sln /restore /m /p:Configuration=Release /p:DeployExtension=false /v:minimal "/flp1:warningsonly;logfile=msbuild-warnings.log"
+
+      # Lists every compiler and analyzer warning once, in the run's summary page.
+      - name: Summarize warnings
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path msbuild-warnings.log)) { exit 0 }
+          $root = (Get-Location).Path + '\'
+          $warnings = @(Get-Content msbuild-warnings.log |
+            Where-Object { $_ -match ': warning ' } |
+            ForEach-Object { ($_ -replace [regex]::Escape($root), '') -replace '\s*\[[^\]]+\.csproj\]$', '' } |
+            Sort-Object -Unique)
+          "### Build warnings: $($warnings.Count)" >> $env:GITHUB_STEP_SUMMARY
+          if ($warnings.Count -gt 0) {
+            '```' >> $env:GITHUB_STEP_SUMMARY
+            $warnings >> $env:GITHUB_STEP_SUMMARY
+            '```' >> $env:GITHUB_STEP_SUMMARY
+          }
 
       - name: Upload VSIX
         uses: actions/upload-artifact@v4

@@ -17,6 +17,7 @@
 *.rsuser
 *.cache
 *.binlog
+msbuild-warnings.log
 TestResults/
 *.trx
 
