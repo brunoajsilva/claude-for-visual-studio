@@ -5,6 +5,8 @@
 [Rr]elease/
 *.vsix
 *.pkgdef
+# Hand-written pkgdef shipped in the VSIX (registers the update feed)
+!src/ClaudeForVisualStudio/Gallery.pkgdef
 
 # Visual Studio
 .vs/

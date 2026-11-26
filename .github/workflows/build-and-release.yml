@@ -1,5 +1,6 @@
 # Builds the VSIX on every pull request and, on every push to the main branch,
-# publishes a GitHub release with the installer attached.
+# publishes a GitHub release with the installer attached and updates the extension
+# gallery feed on GitHub Pages, so installed copies are offered the new version.
 name: Build and release
 
 on:
@@ -30,7 +31,7 @@ jobs:
           node-version: 22
       - name: Syntax-check JavaScript
         run: |
-          for f in src/ClaudeForVisualStudio/web/js/*.js src/ClaudeForVisualStudio/web/js/i18n/*.js src/ClaudeForVisualStudio/web/dev/*.js; do
+          for f in src/ClaudeForVisualStudio/web/js/*.js src/ClaudeForVisualStudio/web/js/i18n/*.js src/ClaudeForVisualStudio/web/dev/*.js tools/*.mjs; do
             node --check "$f"
           done
       - name: Check translations have the same keys
@@ -101,3 +102,53 @@ jobs:
             3. Open Visual Studio and go to **View > Other Windows > Claude Code** (or press **Ctrl+Alt+K**).
 
             Requires Visual Studio 2022 or 2026 and the [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) with a signed-in account.
+
+  gallery:
+    name: Publish update feed
+    needs: [vsix, release]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    # One-time setup: Settings > Pages > Build and deployment > Source: GitHub Actions.
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}feed.xml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build feed
+        env:
+          VERSION: ${{ needs.vsix.outputs.version }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          owner="${REPOSITORY%%/*}"
+          name="${REPOSITORY#*/}"
+          site="https://${owner,,}.github.io/${name}"
+
+          # Installed copies read the feed URL from Gallery.pkgdef; fail loudly if it points elsewhere (e.g. in a fork).
+          grep -q "\"${site}/feed.xml\"" src/ClaudeForVisualStudio/Gallery.pkgdef \
+            || { echo "::error file=src/ClaudeForVisualStudio/Gallery.pkgdef::Feed URL must be ${site}/feed.xml"; exit 1; }
+
+          mkdir -p site
+          cp src/ClaudeForVisualStudio/Resources/Icon.png site/icon.png
+          node tools/make-gallery-feed.mjs \
+            --version "$VERSION" \
+            --vsix-url "https://github.com/${REPOSITORY}/releases/download/v${VERSION}/ClaudeForVisualStudio.vsix" \
+            --icon-url "${site}/icon.png" \
+            --out site/feed.xml
+          printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=https://github.com/%s"><title>Claude Code for Visual Studio</title>' "$REPOSITORY" > site/index.html
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

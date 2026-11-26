@@ -90,6 +90,10 @@
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
     <Content Include="Resources\Commands.png" />
+    <!-- Registers the GitHub Pages update feed as an extension gallery. -->
+    <Content Include="Gallery.pkgdef">
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
     <!-- The repository LICENSE is packaged as LICENSE.txt (referenced by source.extension.vsixmanifest). -->
     <Content Include="..\..\LICENSE">
       <Link>LICENSE.txt</Link>

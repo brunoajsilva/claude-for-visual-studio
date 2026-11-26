@@ -1,0 +1,8 @@
+; Registers the extension's own update feed as an extension gallery, so Visual Studio
+; offers new GitHub releases as updates (Extensions > Manage Extensions > Updates).
+; The feed is published to GitHub Pages by .github/workflows/build-and-release.yml.
+[$RootKey$\ExtensionManager\Repositories\{d0e134e4-ec35-404a-be1b-f615dc7e0c13}]
+@="https://brunoajsilva.github.io/claude-for-visual-studio/feed.xml"
+"Priority"=dword:00000064
+"Protocol"="Atom Feed"
+"DisplayName"="Claude Code for Visual Studio"

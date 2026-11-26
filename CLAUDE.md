@@ -57,7 +57,7 @@ docs/                               README screenshots (generated)
 
 ## Releases
 
-Pushing to `main` runs `.github/workflows/build-and-release.yml`: syntax and i18n checks, VSIX build with version `Major.Minor.<run number>`, and a GitHub release `v<version>` with `ClaudeForVisualStudio.vsix`. Bump `Major.Minor` in `source.extension.vsixmanifest` for notable releases.
+Pushing to `main` runs `.github/workflows/build-and-release.yml`: syntax and i18n checks, VSIX build with version `Major.Minor.<run number>`, a GitHub release `v<version>` with `ClaudeForVisualStudio.vsix`, and the update feed on GitHub Pages (`Gallery.pkgdef` points installed copies at it). Bump `Major.Minor` in `source.extension.vsixmanifest` for notable releases.
 
 ## Do not
 

@@ -28,6 +28,9 @@ The host passes `?lang=` from `CultureInfo.CurrentUICulture` (Portuguese → `pt
 **Versioning.**
 `Major.Minor` in `source.extension.vsixmanifest`, patch = GitHub Actions run number. Every push to `main` is a release.
 
+**Updates through a self-hosted gallery feed.**
+`Gallery.pkgdef` registers `https://brunoajsilva.github.io/claude-for-visual-studio/feed.xml` under `ExtensionManager\Repositories` when the extension is installed. The release workflow regenerates that Atom feed (`tools/make-gallery-feed.mjs`) and deploys it to GitHub Pages, pointing at the release's `.vsix`. Visual Studio then treats new releases as updates, with no Marketplace account. The workflow fails if the URL in `Gallery.pkgdef` does not match the repository's Pages URL (forks must change it). Copies installed before this change do not have the feed and need one manual install of a newer release.
+
 **Distribution.**
 GitHub Releases first. The Visual Studio Marketplace is possible later (MIT licence, publisher account needed); the extension must stay clearly labelled unofficial and must not use Anthropic branding.
 
