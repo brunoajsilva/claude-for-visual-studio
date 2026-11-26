@@ -1,0 +1,555 @@
+// Composer: @file mentions, /commands, editor context, images, permission mode and model.
+(function () {
+  const { el, icon, clear, fmtTokens, fmtCost, truncate, debounce, basename } = CV.util;
+
+  const MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
+
+  // Context usage ring (0..1).
+  function contextRing(f, size) {
+    const r = 6, c = 2 * Math.PI * r;
+    const span = el('span.ring', { 'aria-hidden': 'true' });
+    const off = f == null ? c : c * (1 - Math.max(0.02, f));
+    span.innerHTML = `<svg viewBox="0 0 16 16" width="${size}" height="${size}"><circle class="ring-bg" cx="8" cy="8" r="${r}"/><circle class="ring-fg" cx="8" cy="8" r="${r}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}" transform="rotate(-90 8 8)"/></svg>`;
+    return span;
+  }
+
+  // Colors of the /context categories, taken from the tool palette.
+  const CAT_COLORS = {
+    system_prompt: 'var(--k-read)', system_tools: 'var(--k-run)', mcp_tools: 'var(--k-mcp)', mcp_instructions: 'var(--k-mcp)',
+    custom_agents: 'var(--k-agent)', memory_files: 'var(--k-web)', skills: 'oklch(var(--agent-l) var(--agent-c) 55)',
+    messages: 'var(--accent)', autocompact_buffer: 'var(--faint)', compact_buffer: 'var(--faint)', free_space: 'transparent',
+  };
+  function catColor(c) {
+    if (c.id && CAT_COLORS[c.id]) return CAT_COLORS[c.id];
+    if (c.kind === 'free') return 'transparent';
+    if (c.kind === 'buffer') return 'var(--faint)';
+    let h = 0;
+    for (const ch of c.name || '') h = (h * 31 + ch.charCodeAt(0)) % 360;
+    return `oklch(var(--agent-l) var(--agent-c) ${h})`;
+  }
+
+  // Utilization may come as a fraction (0.42) or a percentage (42).
+  const pct = (u) => (u <= 1 ? u * 100 : u);
+
+  function fmtWhen(v) {
+    const d = typeof v === 'number' ? new Date(v < 1e12 ? v * 1000 : v) : new Date(v);
+    if (isNaN(d)) return String(v);
+    const sameDay = d.toDateString() === new Date().toDateString();
+    const time = d.toLocaleTimeString(CV.lang, { hour: '2-digit', minute: '2-digit' });
+    return sameDay ? CV.t.atTime(time) : CV.t.onDayAtTime(d.toLocaleDateString(CV.lang, { weekday: 'short', day: 'numeric' }), time);
+  }
+
+  class Composer {
+    constructor(app) {
+      this.app = app;
+      this.images = [];
+      this.includeContext = true;
+      this.todosCollapsed = false;
+      this.root = el('div.composer-wrap');
+      this.dock = el('div.perm-dock');
+      this.todoSlot = el('div.todo-slot');
+      this.chips = el('div.chips');
+      this.input = el('textarea.input', { rows: 1, placeholder: CV.t.placeholder, 'aria-label': CV.t.placeholder, spellcheck: 'false' });
+      this.sendBtn = el('button.send', { title: CV.t.send + ' (Enter)', 'aria-label': CV.t.send });
+      this.modeBtn = el('button.mode-btn');
+      this.modelBtn = el('button.model-btn');
+      this.meta = el('span.meta');
+      this.popup = el('div.popup', { hidden: true, role: 'listbox' });
+
+      const box = el('div.composer',
+        this.chips,
+        el('div.input-row', this.input, this.sendBtn),
+        el('div.footer', this.modeBtn, this.modelBtn, el('span.spacer'), this.meta,
+          this.verifyBtn = el('button.icon-btn.verify-btn', { title: CV.t.verifyMenu, onclick: () => this.openVerifyMenu() }, icon('check')),
+          el('button.icon-btn', { title: CV.t.gitButton, onclick: () => CV.gitDialog(this.app) }, icon('branch')))
+      );
+      this.box = box;
+      box.append(this.popup);
+      this.root.append(this.todoSlot, this.dock, box);
+
+      this.input.addEventListener('input', () => { this.autosize(); this.updatePopup(); this.updateSend(); });
+      this.input.addEventListener('keydown', (e) => this.onKey(e));
+      this.input.addEventListener('paste', (e) => this.onPaste(e));
+      this.input.addEventListener('blur', () => setTimeout(() => this.hidePopup(), 150));
+      this.sendBtn.addEventListener('click', () => (this.isBusy() && !this.input.value.trim() ? this.session && this.session.interrupt() : this.submit()));
+      this.modeBtn.addEventListener('click', () => this.openModeMenu());
+      this.modelBtn.addEventListener('click', () => this.openModelMenu());
+      box.addEventListener('dragover', (e) => e.preventDefault());
+      box.addEventListener('drop', (e) => this.onDrop(e));
+    }
+
+    get session() { return this.app.current; }
+    isBusy() { const s = this.session; return s && (s.status === 'busy' || s.status === 'waiting'); }
+
+    bind(session) {
+      this.renderAll();
+      this.input.focus();
+    }
+
+    renderAll() {
+      this.renderChips();
+      this.renderMode();
+      this.renderModel();
+      this.renderMeta();
+      this.renderDock();
+      this.renderTodos();
+      this.updateSend();
+      this.renderVerifyBtn();
+    }
+
+    // ---------- Permission requests ----------
+    renderDock() {
+      clear(this.dock);
+      const s = this.session;
+      if (!s) return;
+      const reqs = [...s.permissions.values()].sort((a, b) => a.at - b.at);
+      this.cards = reqs.map((r) => CV.render.permissionCard(r, s));
+      if (this.app.debugState) this.dock.append(CV.devloop.exceptionBanner(this.app.debugState, this.app));
+      this.dock.append(...this.cards);
+      this.box.classList.toggle('dimmed', reqs.length > 0);
+      if (reqs.length && !this.input.value.trim()) {
+        const btn = this.cards[0].querySelector('.btn-primary');
+        if (btn && document.activeElement !== this.input) btn.focus();
+      }
+    }
+
+    renderTodos() {
+      clear(this.todoSlot);
+      const s = this.session;
+      if (!s || !s.todos || !s.todos.length) return;
+      if (s.todos.every((t) => t.status === 'completed') && !s.turnStart) return;
+      this.todoSlot.append(CV.render.todosPanel(s.todos, this.todosCollapsed, () => { this.todosCollapsed = !this.todosCollapsed; this.renderTodos(); }));
+    }
+
+    // ---------- Editor context ----------
+    renderChips() {
+      clear(this.chips);
+      const ctx = this.app.editorContext;
+      if (ctx && ctx.path) {
+        const sel = ctx.selection && ctx.selection.text && ctx.selection.text.trim() ? ctx.selection : null;
+        const label = sel ? CV.t.contextSelection(basename(ctx.path), sel.startLine, sel.endLine) : CV.t.contextFile(basename(ctx.path));
+        const chip = el('button.ctx-chip' + (this.includeContext ? '' : '.off'), {
+          title: (ctx.rel || ctx.path) + '\n' + (this.includeContext ? CV.t.contextIncluded : CV.t.contextExcluded),
+          onclick: () => { this.includeContext = !this.includeContext; this.renderChips(); },
+        }, icon(this.includeContext ? 'eye' : 'eyeOff'), el('span', label), sel ? el('span.ctx-sel', CV.t.lines(sel.endLine - sel.startLine + 1)) : null);
+        this.chips.append(chip);
+      }
+      this.images.forEach((img, i) => {
+        this.chips.append(el('span.img-chip', el('img', { src: img.preview, alt: CV.t.attachImage }),
+          el('button.icon-btn', { title: CV.t.removeAttachment, onclick: () => { this.images.splice(i, 1); this.renderChips(); } }, icon('x'))));
+      });
+      this.chips.hidden = !this.chips.childNodes.length;
+    }
+
+    contextPayload() {
+      const ctx = this.app.editorContext;
+      if (!this.includeContext || !ctx || !ctx.path) return {};
+      const sel = ctx.selection && ctx.selection.text && ctx.selection.text.trim() ? ctx.selection : null;
+      const rel = ctx.rel || ctx.path;
+      if (sel) {
+        const lang = CV.md.langFromPath(ctx.path);
+        return {
+          contextText: CV.t.promptSelection(sel.startLine, sel.endLine, ctx.path, lang, sel.text),
+          contextLabel: CV.t.contextSelection(rel, sel.startLine, sel.endLine),
+        };
+      }
+      return {
+        contextText: CV.t.promptOpenFile(ctx.path),
+        contextLabel: null,
+      };
+    }
+
+    async attachErrors() {
+      let errs = [];
+      try { errs = await CV.host.request('getErrors', {}); } catch {}
+      if (!errs || !errs.length) { this.app.toast(CV.t.noErrors); return; }
+      const text = CV.t.promptErrorList + '\n' + errs.slice(0, 50).map(CV.t.promptErrorItem).join('\n');
+      this.insert((this.input.value.trim() ? '\n' : '') + text);
+    }
+
+    // ---------- Mode and model ----------
+    renderMode() {
+      const s = this.session;
+      const mode = (s && s.permissionMode) || 'default';
+      const info = CV.t.modes[mode] || { label: mode, hint: '' };
+      clear(this.modeBtn);
+      this.modeBtn.className = 'mode-btn mode-' + mode;
+      this.modeBtn.title = info.hint + '\n' + CV.t.modeShortcut;
+      this.modeBtn.append(el('span.mode-dot'), info.label);
+    }
+
+    availableModes() {
+      return MODES.filter((m) => m !== 'bypassPermissions' || this.app.settings.allowBypass);
+    }
+
+    cycleMode() {
+      const s = this.session;
+      if (!s) return;
+      const list = this.availableModes();
+      const next = list[(list.indexOf(s.permissionMode) + 1) % list.length];
+      s.setMode(next);
+    }
+
+    openModeMenu() {
+      const s = this.session;
+      if (!s) return;
+      this.showMenu(this.modeBtn, this.availableModes().map((m) => ({
+        label: CV.t.modes[m].label, hint: CV.t.modes[m].hint, active: s.permissionMode === m, cls: 'mode-' + m,
+        run: () => s.setMode(m),
+      })));
+    }
+
+    renderModel() {
+      const s = this.session;
+      clear(this.modelBtn);
+      if (!s) return;
+      const models = (s.init && s.init.models) || [];
+      const cur = models.find((m) => m.value === (s.model || 'default'));
+      const fromDesc = cur && cur.description ? cur.description.split('·')[0].trim() : '';
+      const label = fromDesc || (cur ? cur.displayName.replace(/\s*\(.*\)$/, '') : s.model || (s.resolvedModel ? s.resolvedModel.replace(/^claude-/, '') : CV.t.model));
+      this.modelBtn.append(label);
+      this.modelBtn.title = CV.t.model + (s.resolvedModel ? `: ${s.resolvedModel}` : '');
+    }
+
+    openModelMenu() {
+      const s = this.session;
+      const models = (s && s.init && s.init.models) || [];
+      if (!models.length) return;
+      this.showMenu(this.modelBtn, models.map((m) => ({
+        label: m.displayName, hint: m.description, active: (s.model || 'default') === m.value,
+        run: () => { s.setModel(m.value); this.app.settings.model = m.value; this.app.saveSettings(); },
+      })));
+    }
+
+    // ---------- Context and usage ----------
+    renderMeta() {
+      const s = this.session;
+      clear(this.meta);
+      if (!s) return;
+      const f = s.contextFraction();
+      const lvl = f == null ? 'none' : f < 0.6 ? 'ok' : f < 0.85 ? 'warn' : 'high';
+      const ctxBtn = el('button.meter.lvl-' + lvl, {
+        title: f == null ? CV.t.contextTitle : `${CV.t.contextTitle}: ${CV.t.contextOf(fmtTokens(s.contextTokens), fmtTokens(s.contextMax || 200000))}`,
+        onclick: () => this.toggleUsage(),
+      }, contextRing(f, 16), el('span.meter-val', f == null ? '—' : Math.round(f * 100) + '%'));
+      this.meta.append(ctxBtn);
+      if (s.cost) this.meta.append(el('button.meter', { title: CV.t.costTitle, onclick: () => this.toggleUsage() }, el('span.meter-val', fmtCost(s.cost))));
+      const rl = s.rateLimit;
+      if (rl && (rl.status === 'allowed_warning' || rl.status === 'rejected')) {
+        this.meta.append(el('button.meter.lvl-' + (rl.status === 'rejected' ? 'high' : 'warn'), { title: CV.t.limitsTitle, onclick: () => this.toggleUsage() },
+          el('span.meter-val', rl.utilization != null ? `${Math.round(pct(rl.utilization))}% ${CV.t.limitsTitle.toLowerCase()}` : CV.t.limitsTitle)));
+      }
+      if (this._usagePop) this.renderUsage();
+    }
+
+    renderVerifyBtn() {
+      const mode = this.app.settings.autoVerify || 'build';
+      this.verifyBtn.classList.toggle('on', mode !== 'off');
+      this.verifyBtn.title = `${CV.t.verifyMenu}: ${mode === 'off' ? CV.t.verifyOff : mode === 'buildTest' ? CV.t.verifyTestMode : CV.t.verifyBuildMode}`;
+    }
+
+    openVerifyMenu() {
+      const app = this.app;
+      const mode = app.settings.autoVerify || 'build';
+      const set = (m) => { app.settings.autoVerify = m; app.saveSettings(); this.renderVerifyBtn(); };
+      const s = this.session;
+      this.showMenu(this.verifyBtn, [
+        { label: CV.t.verifyOff, hint: CV.t.verifyOffHint, active: mode === 'off', run: () => set('off') },
+        { label: CV.t.verifyBuildMode, hint: CV.t.verifyBuildModeHint, active: mode === 'build', run: () => set('build') },
+        { label: CV.t.verifyTestMode, hint: CV.t.verifyTestModeHint, active: mode === 'buildTest', run: () => set('buildTest') },
+        { sep: true },
+        { label: CV.t.verifyNowBuild, cls: 'action', run: () => s && CV.devloop.verify(s, { mode: 'build', manual: true }) },
+        { label: CV.t.verifyNowTests, cls: 'action', run: () => s && CV.devloop.verify(s, { mode: 'test', manual: true }) },
+        { label: CV.t.verifyAttachErrors, cls: 'action', run: () => this.attachErrors() },
+      ]);
+    }
+
+    toggleUsage() {
+      if (this._usagePop) return this.closeUsage();
+      const pop = el('div.usage-pop', { role: 'dialog', 'aria-label': CV.t.usageTitle, tabindex: '-1' });
+      this.box.append(pop);
+      this._usagePop = pop;
+      this.renderUsage();
+      pop.focus();
+      if (this.session) this.session.refreshUsage();
+      setTimeout(() => {
+        this._usageClose = (e) => { if (!pop.contains(e.target) && !e.target.closest('.meter')) this.closeUsage(); };
+        document.addEventListener('mousedown', this._usageClose);
+      });
+      pop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.closeUsage(); this.input.focus(); } });
+    }
+
+    closeUsage() {
+      if (this._usagePop) { this._usagePop.remove(); this._usagePop = null; }
+      if (this._usageClose) { document.removeEventListener('mousedown', this._usageClose); this._usageClose = null; }
+    }
+
+    renderUsage() {
+      const pop = this._usagePop;
+      const s = this.session;
+      if (!pop || !s) return;
+      clear(pop);
+      const f = s.contextFraction();
+      const max = s.contextMax || 200000;
+
+      // Context: stacked bar by category (system, tools, memory, messages…)
+      const ctx = el('section.up-sec');
+      ctx.append(el('div.up-head', el('h3', CV.t.contextTitle), el('span.up-big', f == null ? '—' : Math.round(f * 100) + '%')));
+      ctx.append(el('div.up-sub', CV.t.contextOf(fmtTokens(s.contextTokens || 0), fmtTokens(max))));
+      const cats = ((s.contextUsage && s.contextUsage.categories) || []).filter((c) => !c.isDeferred && c.kind !== 'deferred' && c.tokens > 0);
+      const bar = el('div.stack');
+      const legend = el('div.legend');
+      if (cats.length) {
+        const total = s.contextUsage.maxTokens || max;
+        for (const c of cats) {
+          const seg = el('span.stack-seg.cat-' + (c.kind || 'used'), { style: { width: (c.tokens / total) * 100 + '%', background: catColor(c) }, title: `${c.name}: ${fmtTokens(c.tokens)}` });
+          bar.append(seg);
+          if (c.kind !== 'free') legend.append(el('div.leg', el('i', { style: { background: catColor(c) } }), el('span.leg-name', c.name), el('span.leg-val', fmtTokens(c.tokens))));
+        }
+      } else if (f != null) {
+        bar.append(el('span.stack-seg', { style: { width: f * 100 + '%', background: 'var(--accent)' } }));
+      }
+      ctx.append(bar, legend, el('p.up-hint', CV.t.contextHint));
+      pop.append(ctx);
+
+      // Cost and tokens per model
+      const sess = s.usage && s.usage.session;
+      const models = (sess && sess.model_usage) || s.modelUsage;
+      const cost = el('section.up-sec');
+      cost.append(el('div.up-head', el('h3', CV.t.costTitle), el('span.up-big', s.cost ? fmtCost(s.cost) : '—')));
+      const facts = el('div.facts');
+      if (sess && sess.total_api_duration_ms) facts.append(el('span', `${CV.t.apiTime} `, el('b', CV.util.fmtDuration(sess.total_api_duration_ms))));
+      if (sess && (sess.total_lines_added || sess.total_lines_removed)) facts.append(el('span', `${CV.t.linesChanged} `, el('b.add', '+' + (sess.total_lines_added || 0)), ' ', el('b.del', '−' + (sess.total_lines_removed || 0))));
+      if (facts.childNodes.length) cost.append(facts);
+      if (models && Object.keys(models).length) {
+        const tbl = el('table.models', el('thead', el('tr', el('th', CV.t.byModel), el('th', CV.t.tokIn), el('th', CV.t.tokOut), el('th', CV.t.tokCacheRead), el('th', CV.t.tokCacheWrite), el('th', ''))));
+        const tb = el('tbody');
+        for (const [name, u] of Object.entries(models)) {
+          tb.append(el('tr', el('td.mono', name.replace(/^claude-/, '')), el('td', fmtTokens(u.inputTokens)), el('td', fmtTokens(u.outputTokens)),
+            el('td', fmtTokens(u.cacheReadInputTokens)), el('td', fmtTokens(u.cacheCreationInputTokens)), el('td', fmtCost(u.costUSD))));
+        }
+        tbl.append(tb);
+        cost.append(el('div.models-wrap', tbl));
+      } else if (!s.cost) cost.append(el('p.up-hint', CV.t.usageNoData));
+      pop.append(cost);
+
+      // Plan limits (only with a claude.ai login; not available through the API or a proxy)
+      const rl = s.usage && s.usage.rate_limits_available && s.usage.rate_limits;
+      if (rl && (rl.five_hour || rl.seven_day)) {
+        const lim = el('section.up-sec', el('div.up-head', el('h3', CV.t.limitsTitle)));
+        for (const [key, label] of [['five_hour', CV.t.limit5h], ['seven_day', CV.t.limit7d]]) {
+          const w = rl[key];
+          if (!w || w.utilization == null) continue;
+          const p = pct(w.utilization);
+          lim.append(el('div.limit',
+            el('div.limit-top', el('span', label), el('span.limit-val', Math.round(p) + '%')),
+            el('div.limit-bar.lvl-' + (p < 60 ? 'ok' : p < 85 ? 'warn' : 'high'), el('span', { style: { width: Math.min(100, p) + '%' } })),
+            w.resets_at ? el('div.limit-reset', CV.t.resetsAt(fmtWhen(w.resets_at))) : null));
+        }
+        pop.append(lim);
+      }
+    }
+
+    updateSend() {
+      const busy = this.isBusy();
+      const hasText = !!this.input.value.trim() || this.images.length;
+      clear(this.sendBtn);
+      const stopMode = busy && !hasText;
+      this.sendBtn.classList.toggle('stop', stopMode);
+      this.sendBtn.append(icon(stopMode ? 'stop' : 'send'));
+      this.sendBtn.title = stopMode ? CV.t.stop + ' (Esc)' : CV.t.send + ' (Enter)';
+      this.sendBtn.disabled = !busy && !hasText;
+      this.input.placeholder = busy ? CV.t.placeholderBusy : CV.t.placeholder;
+    }
+
+    // ---------- Sending ----------
+    submit() {
+      const text = this.input.value.trim();
+      if (!text && !this.images.length) return;
+      const s = this.session;
+      if (!s || s.status === 'exited' || s.status === 'error') { this.app.toast(CV.t.sessionInactive); return; }
+      const ctx = this.contextPayload();
+      s.autoFixRounds = 0; // a message from the user resets the automatic fix counter
+      s.sendUser(text, Object.assign({ images: this.images.slice() }, ctx));
+      this.input.value = '';
+      this.images = [];
+      this.autosize();
+      this.renderChips();
+      this.updateSend();
+    }
+
+    insert(text) {
+      const i = this.input;
+      const start = i.selectionStart, end = i.selectionEnd;
+      i.value = i.value.slice(0, start) + text + i.value.slice(end);
+      i.selectionStart = i.selectionEnd = start + text.length;
+      i.focus();
+      this.autosize();
+      this.updateSend();
+    }
+
+    autosize() {
+      const i = this.input;
+      i.style.height = 'auto';
+      i.style.height = Math.min(i.scrollHeight, 240) + 'px';
+    }
+
+    onKey(e) {
+      if (!this.popup.hidden) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); this.movePopup(e.key === 'ArrowDown' ? 1 : -1); return; }
+        if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); this.acceptPopup(); return; }
+        if (e.key === 'Escape') { e.preventDefault(); this.hidePopup(); return; }
+      }
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.submit(); return; }
+      if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); this.cycleMode(); return; }
+      if (e.key === 'Escape' && this.isBusy()) { e.preventDefault(); this.session.interrupt(); }
+    }
+
+    onPaste(e) {
+      const items = [...((e.clipboardData && e.clipboardData.items) || [])].filter((x) => x.type.startsWith('image/'));
+      if (!items.length) return;
+      e.preventDefault();
+      items.forEach((it) => this.addImageFile(it.getAsFile()));
+    }
+
+    onDrop(e) {
+      e.preventDefault();
+      const files = [...((e.dataTransfer && e.dataTransfer.files) || [])];
+      files.filter((f) => f.type.startsWith('image/')).forEach((f) => this.addImageFile(f));
+      const text = e.dataTransfer.getData('text/plain');
+      if (text && !files.length) this.insert(text.split(/\r?\n/).filter(Boolean).map((p) => '@' + p).join(' ') + ' ');
+    }
+
+    addImageFile(file) {
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const url = r.result;
+        const m = /^data:(image\/[\w+.-]+);base64,(.*)$/.exec(url);
+        if (!m) return;
+        this.images.push({ mediaType: m[1], data: m[2], preview: url });
+        this.renderChips();
+        this.updateSend();
+      };
+      r.readAsDataURL(file);
+    }
+
+    // ---------- @files and /commands ----------
+    tokenAtCaret() {
+      const v = this.input.value, pos = this.input.selectionStart;
+      const before = v.slice(0, pos);
+      const m = /(^|\s)([@/])([^\s]*)$/.exec(before);
+      if (!m) return null;
+      if (m[2] === '/' && before.slice(0, before.length - m[3].length - 1).trim() !== '') return null; // slash commands only at the start
+      return { trigger: m[2], query: m[3], start: pos - m[3].length - 1, end: pos };
+    }
+
+    updatePopup = debounce(async () => {
+      const tok = this.tokenAtCaret();
+      if (!tok) return this.hidePopup();
+      let entries = [];
+      if (tok.trigger === '/') {
+        const s = this.session;
+        const cmds = (s && s.init && s.init.commands) || [];
+        const q = tok.query.toLowerCase();
+        entries = cmds.filter((c) => c.name.toLowerCase().includes(q) && !c.name.startsWith('__'))
+          .sort((a, b) => (a.name.toLowerCase().startsWith(q) ? 0 : 1) - (b.name.toLowerCase().startsWith(q) ? 0 : 1))
+          .slice(0, 12)
+          .map((c) => ({ label: '/' + c.name, hint: truncate(c.description || '', 90), value: '/' + c.name + ' ', icon: 'spark' }));
+        this.popupTitle = CV.t.commands;
+      } else {
+        let files = [];
+        try { files = await CV.host.request('searchFiles', { query: tok.query, cwd: this.session && this.session.cwd }, 8000); } catch {}
+        const again = this.tokenAtCaret();
+        if (!again || again.query !== tok.query) return;
+        entries = (files || []).slice(0, 12).map((f) => ({ label: basename(f.rel || f.path), hint: f.rel || f.path, value: '@' + (f.rel || f.path).replace(/\\/g, '/') + ' ', icon: 'file' }));
+        this.popupTitle = CV.t.files;
+        if (!entries.length) entries = [{ label: CV.t.noFiles, disabled: true }];
+      }
+      this.popupTok = tok;
+      this.showPopup(entries);
+    }, 90);
+
+    showPopup(entries) {
+      this.popupEntries = entries;
+      this.popupIndex = entries.findIndex((e) => !e.disabled);
+      clear(this.popup);
+      this.popup.append(el('div.popup-title', this.popupTitle || ''));
+      entries.forEach((e, i) => {
+        const row = el('div.popup-row' + (e.disabled ? '.disabled' : ''), { role: 'option', onmousedown: (ev) => { ev.preventDefault(); if (!e.disabled) { this.popupIndex = i; this.acceptPopup(); } } },
+          e.icon ? icon(e.icon) : null, el('span.popup-label', e.label), e.hint ? el('span.popup-hint', e.hint) : null);
+        this.popup.append(row);
+      });
+      this.popup.hidden = false;
+      this.highlightPopup();
+    }
+
+    highlightPopup() {
+      [...this.popup.querySelectorAll('.popup-row')].forEach((r, i) => r.classList.toggle('active', i === this.popupIndex));
+      const a = this.popup.querySelector('.popup-row.active');
+      if (a) a.scrollIntoView({ block: 'nearest' });
+    }
+
+    movePopup(d) {
+      const n = this.popupEntries.length;
+      if (!n) return;
+      let i = this.popupIndex;
+      for (let k = 0; k < n; k++) { i = (i + d + n) % n; if (!this.popupEntries[i].disabled) break; }
+      this.popupIndex = i;
+      this.highlightPopup();
+    }
+
+    acceptPopup() {
+      const e = this.popupEntries && this.popupEntries[this.popupIndex];
+      const tok = this.popupTok;
+      if (!e || e.disabled || !tok) return this.hidePopup();
+      const v = this.input.value;
+      this.input.value = v.slice(0, tok.start) + e.value + v.slice(tok.end);
+      const pos = tok.start + e.value.length;
+      this.input.selectionStart = this.input.selectionEnd = pos;
+      this.hidePopup();
+      this.input.focus();
+      this.updateSend();
+    }
+
+    hidePopup() { this.popup.hidden = true; this.popupEntries = []; }
+
+    // Generic menu anchored to a button.
+    showMenu(anchor, entries) {
+      this.closeMenu();
+      const menu = el('div.menu', { role: 'menu' });
+      entries.forEach((e) => {
+        if (e.sep) { menu.append(el('div.menu-sep')); return; }
+        menu.append(el('button.menu-item' + (e.active ? '.active' : '') + (e.cls ? '.' + e.cls : ''), {
+          role: 'menuitemradio', 'aria-checked': String(!!e.active),
+          onclick: () => { this.closeMenu(); e.run(); },
+        }, el('span.mode-dot'), el('span.menu-text', el('span.menu-label', e.label), e.hint ? el('span.menu-hint', e.hint) : null), e.active ? icon('check') : null));
+      });
+      document.body.append(menu);
+      const r = anchor.getBoundingClientRect();
+      menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+      menu.style.bottom = window.innerHeight - r.top + 6 + 'px';
+      this._menu = menu;
+      const first = menu.querySelector('.menu-item.active') || menu.querySelector('.menu-item');
+      if (first) first.focus();
+      setTimeout(() => {
+        this._menuClose = (ev) => { if (!menu.contains(ev.target)) this.closeMenu(); };
+        document.addEventListener('mousedown', this._menuClose);
+        menu.addEventListener('keydown', (ev) => {
+          const items = [...menu.querySelectorAll('.menu-item')];
+          const i = items.indexOf(document.activeElement);
+          if (ev.key === 'Escape') { this.closeMenu(); anchor.focus(); }
+          if (ev.key === 'ArrowDown') { ev.preventDefault(); items[(i + 1) % items.length].focus(); }
+          if (ev.key === 'ArrowUp') { ev.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+        });
+      });
+    }
+
+    closeMenu() {
+      if (this._menu) { this._menu.remove(); this._menu = null; }
+      if (this._menuClose) { document.removeEventListener('mousedown', this._menuClose); this._menuClose = null; }
+    }
+  }
+
+  CV.Composer = Composer;
+})();

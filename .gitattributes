@@ -1,0 +1,16 @@
+# Normalize line endings in the repository; check out with the platform's native endings.
+* text=auto
+
+# Visual Studio files expect CRLF.
+*.sln text eol=crlf
+*.csproj text eol=crlf
+*.vsct text eol=crlf
+*.vsixmanifest text eol=crlf
+
+# Binary files.
+*.png binary
+*.ico binary
+*.vsix binary
+
+# Bundled third-party libraries: do not diff.
+src/ClaudeForVisualStudio/web/vendor/** -diff linguist-vendored

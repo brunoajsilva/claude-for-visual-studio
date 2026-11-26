@@ -1,0 +1,86 @@
+<img src="docs/logo.svg" width="96" alt="" align="left">
+
+# Claude Code for Visual Studio
+
+<br clear="left">
+
+An unofficial Visual Studio 2022 / 2026 extension that brings [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) into the IDE, in the spirit of the official VS Code extension.
+
+It runs the Claude Code CLI already installed on your machine and gives it a native-looking tool window: chat, diffs in the Visual Studio diff viewer, approvals for every action, and a dedicated view for several agents working in parallel. Claude can also use Visual Studio itself (Roslyn navigation, builds, tests, debugger state) through an in-process MCP server.
+
+![Parallel agents in the chat](docs/agents-in-chat.png)
+
+## Features
+
+- **Chat tool window** that follows the Visual Studio theme (Dark, Light, Blue), with Markdown, syntax highlighting and streaming output.
+- **Approvals**: every edit and command can be allowed once, allowed for the session or denied with a note. Permission modes: ask, accept edits, plan, and (opt-in) don't ask.
+- **Diffs in Visual Studio**: proposed edits open in the native diff viewer; the editor reloads files as soon as Claude changes them.
+- **Parallel agents**: each subagent gets its own colour and lane with a live timeline of tool calls, tokens and duration. The Agents panel shows them side by side and a drawer shows each agent's full transcript.
+- **Visual Studio tools for Claude**: `find_symbol`, `go_to_definition`, `find_references`, `find_callers`, `find_implementations`, `get_diagnostics`, `build`, `run_tests`, `get_debug_state`, `debug_evaluate`.
+- **Build and test loop**: after Claude edits code, the extension can build and run tests, and send failures back to Claude automatically (up to two attempts).
+- **Debugger integration**: when the debugger stops on an exception, one click sends the exception, stack and locals to Claude.
+- **Commit and pull request**: Claude drafts the commit message and PR description; you pick the target branch. Works with GitHub (`gh`) and Azure DevOps (`az repos`).
+- **Context and usage meters**, session history and resume, `@` file mentions, slash commands, isolated git worktree sessions.
+- **UI languages**: English and Portuguese (Portugal), following the Visual Studio UI language.
+
+| Agents panel | Build loop | Commit and pull request |
+|---|---|---|
+| ![Agents panel](docs/agents-panel.png) | ![Build loop](docs/build-loop.png) | ![Commit and PR](docs/commit-pr.png) |
+
+## Requirements
+
+- Windows with Visual Studio 2022 (17.x) or Visual Studio 2026 (18.x), x64 or Arm64.
+- [Claude Code CLI](https://docs.claude.com/en/docs/claude-code/setup) installed and signed in (`claude` on `PATH`, or set the path in the options).
+- WebView2 Runtime (included in current Windows versions).
+- Optional: `gh` for GitHub pull requests, `az` with the `azure-devops` extension for Azure DevOps pull requests.
+
+## Install
+
+1. Download `ClaudeForVisualStudio.vsix` from the [latest release](../../releases/latest).
+2. Close Visual Studio and run the `.vsix` file. The VSIX installer lists the Visual Studio instances it can install into.
+3. Open Visual Studio and go to **View > Other Windows > Claude Code** (or **Tools > Claude Code**, or `Ctrl+Alt+K`).
+
+Settings live in **Tools > Options > Claude Code > General**: CLI path, extra CLI arguments, initial permission mode, whether "Don't ask" mode is allowed, worktree folder and WebView developer tools.
+
+## Commands
+
+| Command | Where | Shortcut |
+|---|---|---|
+| Claude Code (open window) | View > Other Windows, Tools > Claude Code | `Ctrl+Alt+K` |
+| Ask Claude (about the selection) | Editor context menu | `Ctrl+Shift+Alt+K` |
+| New Session / New Session in Isolated Worktree | Tools > Claude Code | |
+| Agents Panel, Resume Previous Session… | Tools > Claude Code | |
+| Fix Build Errors with Claude | Tools > Claude Code | |
+| Explain Exception with Claude | Debug menu (while paused) | |
+| Commit and Pull Request… | Tools > Claude Code | |
+
+## Building from source
+
+Open `ClaudeForVisualStudio.sln` in Visual Studio 2022 or later with the **Visual Studio extension development** workload, then press F5 to start the experimental instance. From the command line:
+
+```powershell
+msbuild ClaudeForVisualStudio.sln /restore /p:Configuration=Release
+```
+
+The installer is written to `src/ClaudeForVisualStudio/bin/Release/ClaudeForVisualStudio.vsix`.
+
+### Working on the web UI without Visual Studio
+
+The UI is plain HTML, CSS and JavaScript under `src/ClaudeForVisualStudio/web`. Open `web/dev/dev.html` in any browser: a mock host simulates Visual Studio and a scripted Claude session, including parallel agents, permission requests, the build loop, the debugger and the commit dialog. Query parameters: `lang=en|pt-PT`, `theme=dark|light`, `speed=2`, `exc=1`, `plan=1`.
+
+```bash
+node tools/check-i18n.mjs          # both languages define the same keys
+python tools/docs-screenshots.py   # regenerates docs/*.png and smoke-tests both languages (needs Playwright)
+```
+
+## Releases
+
+Every push to `main` builds the VSIX on GitHub Actions and publishes a GitHub release with the installer attached. The version is `Major.Minor` from `source.extension.vsixmanifest` plus the workflow run number. Pull requests build the VSIX and keep it as a workflow artifact.
+
+## Disclaimer
+
+This is a community project, not affiliated with or endorsed by Anthropic. It uses your own Claude Code installation and account.
+
+## License
+
+[MIT](LICENSE) — free and open source.

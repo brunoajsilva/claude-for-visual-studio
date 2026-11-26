@@ -1,0 +1,189 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using ClaudeForVisualStudio.Bridge;
+using ClaudeForVisualStudio.Editor;
+using ClaudeForVisualStudio.Infrastructure;
+using ClaudeForVisualStudio.Services;
+using Microsoft.VisualStudio.PlatformUI;
+using Microsoft.VisualStudio.Shell;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+using Newtonsoft.Json.Linq;
+
+namespace ClaudeForVisualStudio.ToolWindow
+{
+    /// <summary>Content of the tool window: a WebView2 that loads the UI from the extension's web folder.</summary>
+    public sealed class ClaudeToolWindowControl : UserControl, IDisposable
+    {
+        private const string VirtualHost = "claude-vs.local";
+
+        private readonly WebView2 _webView;
+        private readonly TextBlock _status;
+        private readonly TaskCompletionSource<bool> _ready = new TaskCompletionSource<bool>();
+        private HostBridge _bridge;
+        private bool _initializationStarted;
+
+        public ClaudeToolWindowControl()
+        {
+            _status = new TextBlock { Text = "Opening Claude…", Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap };
+            _status.SetResourceReference(TextBlock.ForegroundProperty, EnvironmentColors.ToolWindowTextBrushKey);
+            _webView = new WebView2 { Visibility = Visibility.Hidden };
+
+            var grid = new Grid();
+            grid.Children.Add(_status);
+            grid.Children.Add(_webView);
+            Content = grid;
+            SetResourceReference(BackgroundProperty, EnvironmentColors.ToolWindowBackgroundBrushKey);
+            Loaded += (s, e) => StartInitialization();
+        }
+
+        /// <summary>Completes when the page is loaded and connected to the bridge.</summary>
+        public Task WhenReadyAsync() => _ready.Task;
+
+        public bool IsWebViewFocused()
+        {
+            if (_webView.CoreWebView2 == null)
+            {
+                return false;
+            }
+
+            var focused = NativeMethods.GetFocus();
+            var host = _webView.Handle;
+            return focused != IntPtr.Zero && host != IntPtr.Zero && (focused == host || NativeMethods.IsChild(host, focused));
+        }
+
+        public void FocusWebView()
+        {
+            if (_webView.CoreWebView2 == null)
+            {
+                return;
+            }
+
+            _webView.Focus();
+            _bridge?.SendCommand("focus");
+        }
+
+        public void SendCommand(string name, JToken argument = null) => _bridge?.SendCommand(name, argument);
+
+        public void Dispose()
+        {
+            _bridge?.Dispose();
+            _webView.Dispose();
+        }
+
+        /// <summary>
+        /// UI language for the page: Portuguese when Visual Studio runs in Portuguese, English otherwise.
+        /// New languages only need a file in web/js/i18n.
+        /// </summary>
+        private static string UiLanguage() =>
+            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "pt" ? "pt-PT" : "en";
+
+        private void StartInitialization()
+        {
+            if (_initializationStarted)
+            {
+                return;
+            }
+
+            _initializationStarted = true;
+            ThreadHelper.JoinableTaskFactory.RunAsync(InitializeAsync).FileAndForget("ClaudeForVisualStudio/WebView");
+        }
+
+        private async Task InitializeAsync()
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            try
+            {
+                _webView.DefaultBackgroundColor = ThemeService.GetCurrent().Background;
+
+                // The Visual Studio install folder is read-only, so WebView2 gets its own user data folder.
+                var userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeForVisualStudio", "WebView2");
+                Directory.CreateDirectory(userDataFolder);
+                var environment = await CoreWebView2Environment.CreateAsync(null, userDataFolder, new CoreWebView2EnvironmentOptions());
+                await _webView.EnsureCoreWebView2Async(environment);
+
+                var core = _webView.CoreWebView2;
+                var webRoot = Path.Combine(Path.GetDirectoryName(typeof(ClaudeToolWindowControl).Assembly.Location), "web");
+                core.SetVirtualHostNameToFolderMapping(VirtualHost, webRoot, CoreWebView2HostResourceAccessKind.DenyCors);
+                ConfigureSettings(core);
+                ConfigureNavigation(core);
+
+                _bridge = new HostBridge(core);
+                core.NavigationCompleted += OnFirstNavigationCompleted;
+                core.Navigate($"https://{VirtualHost}/index.html?lang={UiLanguage()}");
+            }
+            catch (WebView2RuntimeNotFoundException)
+            {
+                ShowStatus("This window needs the Microsoft Edge WebView2 Runtime. Install it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and restart Visual Studio.");
+                _ready.TrySetException(new InvalidOperationException("WebView2 Runtime is missing."));
+            }
+            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            {
+                ShowStatus("Could not open the Claude window: " + ex.Message);
+                ActivityLog.LogError("ClaudeForVisualStudio", ex.ToString());
+                _ready.TrySetException(ex);
+            }
+        }
+
+        private void ConfigureSettings(CoreWebView2 core)
+        {
+            var developerTools = ClaudeForVisualStudioPackage.Instance?.Options.EnableDevTools ?? false;
+            core.Settings.AreDevToolsEnabled = developerTools;
+            core.Settings.AreDefaultContextMenusEnabled = developerTools;
+            core.Settings.AreBrowserAcceleratorKeysEnabled = developerTools; // no F5 reload, Ctrl+P print, etc.
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsZoomControlEnabled = true;
+        }
+
+        private void ConfigureNavigation(CoreWebView2 core)
+        {
+            // Never navigate away from the UI: external links open in the default browser.
+            core.NavigationStarting += (s, e) =>
+            {
+                if (!e.Uri.StartsWith($"https://{VirtualHost}/", StringComparison.OrdinalIgnoreCase))
+                {
+                    e.Cancel = true;
+                    WorkspaceService.OpenExternal(e.Uri);
+                }
+            };
+            core.NewWindowRequested += (s, e) =>
+            {
+                e.Handled = true;
+                WorkspaceService.OpenExternal(e.Uri);
+            };
+            core.ProcessFailed += (s, e) =>
+            {
+                ActivityLog.LogError("ClaudeForVisualStudio", "WebView2 process failed: " + e.ProcessFailedKind);
+                if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+                {
+                    core.Reload();
+                }
+                else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+                {
+                    ShowStatus("The Claude window stopped responding. Close it and open it again (View > Other Windows > Claude Code).");
+                }
+            };
+        }
+
+        private void OnFirstNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
+        {
+            _webView.CoreWebView2.NavigationCompleted -= OnFirstNavigationCompleted;
+            _webView.Visibility = Visibility.Visible;
+            _status.Visibility = Visibility.Collapsed;
+
+            // The page is only usable after its "hello"; the bridge reports that.
+            _bridge.Ready.ContinueWith(_ => _ready.TrySetResult(true), TaskScheduler.Default);
+        }
+
+        private void ShowStatus(string text)
+        {
+            _status.Text = text;
+            _status.Visibility = Visibility.Visible;
+            _webView.Visibility = Visibility.Hidden;
+        }
+    }
+}

@@ -1,0 +1,103 @@
+# Builds the VSIX on every pull request and, on every push to the main branch,
+# publishes a GitHub release with the installer attached.
+name: Build and release
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web-ui:
+    name: Check web UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax-check JavaScript
+        run: |
+          for f in src/ClaudeForVisualStudio/web/js/*.js src/ClaudeForVisualStudio/web/js/i18n/*.js src/ClaudeForVisualStudio/web/dev/*.js; do
+            node --check "$f"
+          done
+      - name: Check translations have the same keys
+        run: node tools/check-i18n.mjs
+
+  vsix:
+    name: Build VSIX
+    needs: web-ui
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      # Major.Minor come from source.extension.vsixmanifest; the patch number is the workflow run number.
+      - name: Stamp version
+        id: version
+        shell: pwsh
+        run: |
+          $manifestPath = Resolve-Path 'src/ClaudeForVisualStudio/source.extension.vsixmanifest'
+          [xml]$manifest = Get-Content $manifestPath
+          $base = [version]$manifest.PackageManifest.Metadata.Identity.Version
+          $version = "$($base.Major).$($base.Minor).$env:GITHUB_RUN_NUMBER"
+          $manifest.PackageManifest.Metadata.Identity.Version = $version
+          $manifest.Save($manifestPath)
+
+          $assemblyInfo = 'src/ClaudeForVisualStudio/Properties/AssemblyInfo.cs'
+          (Get-Content $assemblyInfo) -replace '"\d+\.\d+\.\d+\.\d+"', "`"$version.0`"" | Set-Content $assemblyInfo
+
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Version $version"
+
+      - name: Build
+        run: msbuild ClaudeForVisualStudio.sln /restore /m /p:Configuration=Release /p:DeployExtension=false /v:minimal
+
+      - name: Upload VSIX
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClaudeForVisualStudio-${{ steps.version.outputs.version }}
+          path: src/ClaudeForVisualStudio/bin/Release/ClaudeForVisualStudio.vsix
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: vsix
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ClaudeForVisualStudio-${{ needs.vsix.outputs.version }}
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.vsix.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Claude Code for Visual Studio ${{ needs.vsix.outputs.version }}
+          generate_release_notes: true
+          files: ClaudeForVisualStudio.vsix
+          body: |
+            ## Install
+
+            1. Close all Visual Studio windows.
+            2. Download `ClaudeForVisualStudio.vsix` below and double-click it.
+            3. Open Visual Studio and go to **View > Other Windows > Claude Code** (or press **Ctrl+Alt+K**).
+
+            Requires Visual Studio 2022 or 2026 and the [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) with a signed-in account.

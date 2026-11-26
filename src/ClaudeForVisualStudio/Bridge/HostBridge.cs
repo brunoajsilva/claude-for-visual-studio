@@ -1,0 +1,403 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using ClaudeForVisualStudio.Cli;
+using ClaudeForVisualStudio.Editor;
+using ClaudeForVisualStudio.IdeTools;
+using ClaudeForVisualStudio.Options;
+using ClaudeForVisualStudio.Services;
+using Microsoft.VisualStudio.Shell;
+using Microsoft.Web.WebView2.Core;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace ClaudeForVisualStudio.Bridge
+{
+    /// <summary>
+    /// Message bridge between the web UI (web/js/bridge.js) and Visual Studio.
+    /// <para>Requests from the page: <c>{ type, id?, ...payload }</c>. Replies: <c>{ type: "response", id, ok, result | error }</c>.</para>
+    /// <para>Events pushed to the page: stdoutBatch, stderr, exit, editorContext, theme, workspace, command, debugException, debugResumed.</para>
+    /// </summary>
+    internal sealed class HostBridge : IDisposable
+    {
+        private readonly CoreWebView2 _webView;
+        private readonly Dictionary<string, Func<JObject, Task<JToken>>> _handlers;
+        private readonly Dictionary<string, ClaudeProcess> _processes = new Dictionary<string, ClaudeProcess>();
+        private readonly ConcurrentQueue<KeyValuePair<string, string>> _pendingStdout = new ConcurrentQueue<KeyValuePair<string, string>>();
+        private readonly TaskCompletionSource<bool> _ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly CancellationTokenSource _disposal = new CancellationTokenSource(); // cancels long requests (builds, tests) when the window closes
+        private int _stdoutFlushScheduled;
+        private bool _disposed;
+
+        public HostBridge(CoreWebView2 webView)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            _webView = webView;
+            _handlers = CreateHandlers();
+            _webView.WebMessageReceived += OnWebMessageReceived;
+
+            EditorService.Instance.Start();
+            EditorService.Instance.ContextChanged += OnEditorContextChanged;
+            ThemeService.Start();
+            ThemeService.Changed += OnThemeChanged;
+            WorkspaceService.Instance.Start();
+            WorkspaceService.Instance.Changed += OnWorkspaceChanged;
+            DebuggerService.Instance.Start();
+            DebuggerService.Instance.ExceptionCaught += OnDebugException;
+            DebuggerService.Instance.Resumed += OnDebugResumed;
+        }
+
+        /// <summary>Completes when the page has said hello.</summary>
+        public Task Ready => _ready.Task;
+
+        private static GeneralOptions Options => ClaudeForVisualStudioPackage.Instance?.Options ?? new GeneralOptions();
+
+        /// <summary>Sends a command from a Visual Studio menu or shortcut to the page.</summary>
+        public void SendCommand(string name, JToken argument = null)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var message = new JObject { ["type"] = "command", ["name"] = name };
+            if (argument != null)
+            {
+                message["arg"] = argument;
+            }
+
+            Post(message);
+        }
+
+        public void Dispose()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _disposal.Cancel();
+            _webView.WebMessageReceived -= OnWebMessageReceived;
+            EditorService.Instance.ContextChanged -= OnEditorContextChanged;
+            ThemeService.Changed -= OnThemeChanged;
+            WorkspaceService.Instance.Changed -= OnWorkspaceChanged;
+            DebuggerService.Instance.ExceptionCaught -= OnDebugException;
+            DebuggerService.Instance.Resumed -= OnDebugResumed;
+
+            foreach (var process in _processes.Values)
+            {
+                process.Dispose();
+            }
+
+            _processes.Clear();
+            _disposal.Dispose();
+        }
+
+        private static string Cwd(JObject message) => (string)message["cwd"] ?? WorkspaceService.Instance.GetRoot();
+
+        private Dictionary<string, Func<JObject, Task<JToken>>> CreateHandlers()
+        {
+            return new Dictionary<string, Func<JObject, Task<JToken>>>(StringComparer.Ordinal)
+            {
+                ["hello"] = HelloAsync,
+
+                // Claude Code processes
+                ["startProcess"] = StartProcessAsync,
+                ["write"] = m => Done(() => WithProcess(m, p => p.Write((string)m["data"]))),
+                ["kill"] = KillProcessAsync,
+
+                // Editor
+                ["readFile"] = ReadFileAsync,
+                ["openFile"] = m => Done(() => EditorService.Instance.OpenFile(PathUtilities.Resolve((string)m["path"], Cwd(m)), (int?)m["line"])),
+                ["openDiff"] = m => Done(() => EditorService.Instance.OpenDiff(PathUtilities.Resolve((string)m["path"], Cwd(m)), (string)m["original"], (string)m["modified"], (string)m["title"])),
+                ["insertText"] = m => Done(() => EditorService.Instance.InsertText((string)m["text"] ?? string.Empty)),
+                ["getErrors"] = m => Task.FromResult<JToken>(EditorService.Instance.GetErrorList()),
+                ["attention"] = m => Done(() => EditorService.Instance.RequestAttention()),
+                ["copy"] = m => Done(() => System.Windows.Clipboard.SetText((string)m["text"] ?? string.Empty)),
+                ["openExternal"] = m => Done(() => WorkspaceService.OpenExternal((string)m["url"])),
+
+                // Workspace
+                ["searchFiles"] = SearchFilesAsync,
+                ["listHistory"] = async m => await Task.Run(() => SessionHistoryService.List(Cwd(m))),
+                ["loadHistory"] = async m => new JObject { ["lines"] = await Task.Run(() => SessionHistoryService.LoadTranscript(Cwd(m), (string)m["sessionId"])) },
+                ["createWorktree"] = async m => await WorkspaceService.Instance.CreateWorktreeAsync(Cwd(m), Options.WorktreeRoot),
+                ["saveSettings"] = m => Done(() => SettingsStore.Save(m["settings"] as JObject ?? new JObject())),
+
+                // Visual Studio tools (MCP server) and debugger
+                ["ide"] = async m => (await IdeToolDispatcher.CallAsync((string)m["tool"], m["args"] as JObject, Cwd(m), _disposal.Token)).ToJson(),
+                ["debugState"] = m => Task.FromResult<JToken>(DebuggerService.Instance.CaptureState(includeLocals: true)),
+
+                // Git
+                ["gitStatus"] = async m => await GitService.GetStatusAsync(Cwd(m), (bool?)m["fetch"] ?? false),
+                ["gitSuggest"] = async m => await GitService.SuggestMessagesAsync(Cwd(m), (string)m["context"], RequireCli()),
+                ["gitCommit"] = async m => await GitService.CommitAsync(Cwd(m), (string)m["message"], (string)m["newBranch"]),
+                ["gitPush"] = async m =>
+                {
+                    await GitService.PushAsync(Cwd(m));
+                    return null;
+                },
+                ["gitCreatePr"] = async m => await GitService.CreatePullRequestAsync(Cwd(m), (string)m["target"], (string)m["title"], (string)m["description"], (bool?)m["draft"] ?? false, (string)m["workItems"]),
+                ["gitRemoveWorktree"] = async m =>
+                {
+                    await GitService.RemoveWorktreeAsync((string)m["path"]);
+                    return null;
+                },
+            };
+        }
+
+        private static Task<JToken> Done(Action action)
+        {
+            action();
+            return Task.FromResult<JToken>(null);
+        }
+
+        private static CliInfo RequireCli() =>
+            CliLocator.Find(Options.ClaudePath)
+            ?? throw new FileNotFoundException("Claude Code CLI not found. Install it with: npm install -g @anthropic-ai/claude-code");
+
+        private Task<JToken> HelloAsync(JObject message)
+        {
+            var options = Options;
+            var cli = CliLocator.Find(options.ClaudePath);
+            var stored = SettingsStore.Load();
+            _ready.TrySetResult(true);
+
+            JToken StoredOr(string key, string fallback) => stored[key]?.Type == JTokenType.String ? stored[key] : fallback;
+
+            return Task.FromResult<JToken>(new JObject
+            {
+                ["cliFound"] = cli != null,
+                ["cliPath"] = cli?.Path,
+                ["workspaceRoot"] = WorkspaceService.Instance.GetRoot(),
+                ["solutionName"] = WorkspaceService.Instance.GetSolutionName(),
+                ["theme"] = ThemeService.GetCurrent().ToJson(),
+                ["editorContext"] = EditorService.Instance.GetCurrentContext(),
+                ["debugException"] = DebuggerService.Instance.LastException,
+                ["settings"] = new JObject
+                {
+                    ["model"] = stored["model"],
+                    ["permissionMode"] = StoredOr("permissionMode", string.IsNullOrWhiteSpace(options.DefaultPermissionMode) ? "default" : options.DefaultPermissionMode.Trim()),
+                    ["allowBypass"] = options.AllowBypassPermissions,
+                    ["autoVerify"] = StoredOr("autoVerify", "build"),
+                },
+            });
+        }
+
+        private async Task<JToken> StartProcessAsync(JObject message)
+        {
+            var sessionId = (string)message["sid"];
+            var cli = RequireCli();
+            var arguments = (message["args"] as JArray)?.Select(a => (string)a).ToList() ?? new List<string>();
+            var extraArguments = Options.ExtraArguments;
+            var workingDirectory = (string)message["cwd"];
+
+            if (_processes.TryGetValue(sessionId, out var previous))
+            {
+                previous.Dispose();
+                _processes.Remove(sessionId);
+            }
+
+            var process = await Task.Run(() => ClaudeProcess.Start(sessionId, cli, workingDirectory, arguments, extraArguments));
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+
+            process.LineReceived += line => EnqueueStdout(sessionId, line);
+            process.ErrorReceived += text => PostFromAnyThread(new JObject { ["type"] = "stderr", ["sid"] = sessionId, ["text"] = text });
+            process.Exited += code => ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+            {
+                await Task.Delay(150); // let the last stdout lines through before announcing the exit
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                if (_processes.TryGetValue(sessionId, out var current) && current == process)
+                {
+                    _processes.Remove(sessionId);
+                }
+
+                Post(new JObject { ["type"] = "exit", ["sid"] = sessionId, ["code"] = code });
+            }).FileAndForget("ClaudeForVisualStudio/ProcessExit");
+
+            _processes[sessionId] = process;
+            return new JObject { ["pid"] = process.ProcessId, ["cliPath"] = cli.Path };
+        }
+
+        private async Task<JToken> KillProcessAsync(JObject message)
+        {
+            var sessionId = (string)message["sid"];
+            if (_processes.TryGetValue(sessionId, out var process))
+            {
+                _processes.Remove(sessionId);
+                await Task.Run(() => process.Dispose());
+            }
+
+            return null;
+        }
+
+        private static async Task<JToken> ReadFileAsync(JObject message)
+        {
+            const long MaxSize = 5 * 1024 * 1024;
+            var path = PathUtilities.Resolve((string)message["path"], Cwd(message));
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            {
+                return new JObject { ["exists"] = false, ["text"] = string.Empty };
+            }
+
+            if (new FileInfo(path).Length > MaxSize)
+            {
+                throw new InvalidOperationException("The file is too large to show a diff.");
+            }
+
+            return new JObject { ["exists"] = true, ["text"] = await Task.Run(() => File.ReadAllText(path)) };
+        }
+
+        private static async Task<JToken> SearchFilesAsync(JObject message)
+        {
+            var root = (string)message["cwd"];
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
+            {
+                root = WorkspaceService.Instance.GetRoot();
+            }
+
+            return await WorkspaceService.Instance.SearchFilesAsync(root, (string)message["query"]);
+        }
+
+        private void WithProcess(JObject message, Action<ClaudeProcess> action)
+        {
+            if (_processes.TryGetValue((string)message["sid"], out var process))
+            {
+                action(process);
+            }
+        }
+
+        private void OnWebMessageReceived(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            JObject message;
+            try
+            {
+                message = JObject.Parse(e.WebMessageAsJson);
+            }
+            catch (JsonException)
+            {
+                return;
+            }
+
+            var type = (string)message["type"];
+            var id = (string)message["id"];
+            ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+            {
+                JObject reply;
+                try
+                {
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                    if (type == null || !_handlers.TryGetValue(type, out var handler))
+                    {
+                        throw new NotSupportedException("Unknown request: " + type);
+                    }
+
+                    var result = await handler(message);
+                    reply = new JObject { ["type"] = "response", ["id"] = id, ["ok"] = true, ["result"] = result ?? JValue.CreateNull() };
+                }
+                catch (Exception ex) when (!(ex is OutOfMemoryException))
+                {
+                    // Any failure becomes an error reply; the page shows it and keeps working.
+                    ActivityLog.LogWarning("ClaudeForVisualStudio", $"{type}: {ex}");
+                    reply = new JObject { ["type"] = "response", ["id"] = id, ["ok"] = false, ["error"] = ex.Message };
+                }
+
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                if (id != null)
+                {
+                    Post(reply);
+                }
+            }).FileAndForget("ClaudeForVisualStudio/Message");
+        }
+
+        /// <summary>
+        /// CLI lines arrive on a background thread. They are queued and sent in batches from the UI thread,
+        /// which keeps the page responsive while Claude streams tokens.
+        /// </summary>
+        private void EnqueueStdout(string sessionId, string line)
+        {
+            _pendingStdout.Enqueue(new KeyValuePair<string, string>(sessionId, line));
+            if (Interlocked.Exchange(ref _stdoutFlushScheduled, 1) == 1)
+            {
+                return;
+            }
+
+            ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+            {
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                Interlocked.Exchange(ref _stdoutFlushScheduled, 0);
+                var batches = new Dictionary<string, JArray>();
+                while (_pendingStdout.TryDequeue(out var item))
+                {
+                    if (!batches.TryGetValue(item.Key, out var lines))
+                    {
+                        batches[item.Key] = lines = new JArray();
+                    }
+
+                    lines.Add(item.Value);
+                }
+
+                foreach (var batch in batches)
+                {
+                    Post(new JObject { ["type"] = "stdoutBatch", ["sid"] = batch.Key, ["lines"] = batch.Value });
+                }
+            }).FileAndForget("ClaudeForVisualStudio/Stdout");
+        }
+
+        private void Post(JObject message)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (_disposed)
+            {
+                return;
+            }
+
+            try
+            {
+                _webView.PostWebMessageAsJson(message.ToString(Formatting.None));
+            }
+            catch (InvalidOperationException)
+            {
+                // The WebView is closing.
+            }
+        }
+
+        private void PostFromAnyThread(JObject message)
+        {
+            ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+            {
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                Post(message);
+            }).FileAndForget("ClaudeForVisualStudio/Post");
+        }
+
+        private void OnEditorContextChanged(JObject context)
+        {
+            var message = (JObject)context.DeepClone();
+            message["type"] = "editorContext";
+            Post(message);
+        }
+
+        private void OnThemeChanged(Theme theme)
+        {
+            var message = theme.ToJson();
+            message["type"] = "theme";
+            PostFromAnyThread(message);
+        }
+
+        private void OnWorkspaceChanged()
+        {
+            Post(new JObject
+            {
+                ["type"] = "workspace",
+                ["workspaceRoot"] = WorkspaceService.Instance.GetRoot(),
+                ["solutionName"] = WorkspaceService.Instance.GetSolutionName(),
+            });
+        }
+
+        private void OnDebugException(JObject state) => Post(new JObject { ["type"] = "debugException", ["state"] = state });
+
+        private void OnDebugResumed() => Post(new JObject { ["type"] = "debugResumed" });
+    }
+}

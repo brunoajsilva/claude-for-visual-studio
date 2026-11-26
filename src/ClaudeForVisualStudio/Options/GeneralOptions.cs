@@ -1,0 +1,39 @@
+using System.ComponentModel;
+using Microsoft.VisualStudio.Shell;
+
+namespace ClaudeForVisualStudio.Options
+{
+    /// <summary>Tools > Options > Claude Code > General.</summary>
+    public class GeneralOptions : DialogPage
+    {
+        [Category("Claude Code CLI")]
+        [DisplayName("Executable path")]
+        [Description("Full path to claude.exe or claude.cmd. Leave empty to search automatically (PATH, ~/.local/bin and the global npm folder).")]
+        public string ClaudePath { get; set; } = string.Empty;
+
+        [Category("Claude Code CLI")]
+        [DisplayName("Extra arguments")]
+        [Description("Arguments added to every session, for example: --add-dir C:\\other\\folder")]
+        public string ExtraArguments { get; set; } = string.Empty;
+
+        [Category("Permissions")]
+        [DisplayName("Allow \"Don't ask\" mode")]
+        [Description("Shows the bypassPermissions mode in the picker. Claude can then edit files and run commands without asking. Use only on disposable machines or worktrees.")]
+        public bool AllowBypassPermissions { get; set; }
+
+        [Category("Permissions")]
+        [DisplayName("Initial mode")]
+        [Description("default (ask for approval), acceptEdits (accept edits) or plan (plan mode).")]
+        public string DefaultPermissionMode { get; set; } = "default";
+
+        [Category("Worktrees")]
+        [DisplayName("Worktree folder")]
+        [Description("Where to create the worktrees of isolated sessions. Empty = a sibling folder of the repository with the .claude-worktrees suffix.")]
+        public string WorktreeRoot { get; set; } = string.Empty;
+
+        [Category("Interface")]
+        [DisplayName("WebView developer tools")]
+        [Description("Enables F12 / Inspect in the Claude window (useful to debug the extension).")]
+        public bool EnableDevTools { get; set; }
+    }
+}

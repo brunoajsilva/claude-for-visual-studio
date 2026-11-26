@@ -1,0 +1,394 @@
+// Application shell: session tabs, views (conversation / agents), history and host events.
+(function () {
+  const { el, icon, clear, truncate, fmtAgo } = CV.util;
+
+  class App {
+    constructor() {
+      this.sessions = [];
+      this.current = null;
+      this.views = new Map();
+      this.view = 'chat';
+      this.settings = { model: null, permissionMode: 'default', allowBypass: false, cliPath: null, autoVerify: 'build' };
+      this.workspace = { root: '', name: '' };
+      this.editorContext = null;
+
+      this.root = document.getElementById('app');
+      this.tabs = el('div.tabs', { role: 'tablist' });
+      this.agentsBtn = el('button.view-toggle', { onclick: () => this.toggleView(), title: CV.t.agents });
+      this.header = el('header.topbar',
+        el('span.brand', CV.util.appMark(16)),
+        this.tabs,
+        el('button.icon-btn', { title: CV.t.newSession, onclick: (e) => this.openNewMenu(e.currentTarget) }, icon('plus')),
+        el('span.spacer'),
+        this.agentsBtn,
+        el('button.icon-btn', { title: CV.t.history, onclick: () => this.openHistory() }, icon('history'))
+      );
+      this.attention = el('div.attention', { hidden: true });
+      this.main = el('main.views');
+      this.chatHost = el('div.chat-host');
+      this.agentsView = new CV.agentsUI.View(this);
+      this.main.append(this.chatHost);
+      this.agentsView.mount(this.main);
+      this.composer = new CV.Composer(this);
+      this.toastEl = el('div.toast', { role: 'status', hidden: true });
+      this.root.append(this.header, this.attention, this.main, this.composer.root, this.toastEl);
+
+      this.wireHost();
+      this.setView('chat');
+      setInterval(() => this.tick(), 1000);
+      document.addEventListener('keydown', (e) => this.onGlobalKey(e));
+    }
+
+    // ---------- Startup ----------
+    async boot() {
+      let init = {};
+      try {
+        init = (await CV.host.request('hello', {}, 15000)) || {};
+      } catch (e) {
+        this.fatal(CV.t.hostUnreachable(e.message));
+        return;
+      }
+      if (init.theme) this.applyTheme(init.theme);
+      Object.assign(this.settings, init.settings || {});
+      this.workspace = { root: init.workspaceRoot || '', name: init.solutionName || '' };
+      this.editorContext = init.editorContext || null;
+      if (init.debugException) this.debugState = init.debugException;
+      if (!init.cliFound) { this.showCliMissing(init); return; }
+      this.newSession();
+    }
+
+    wireHost() {
+      const h = CV.host;
+      h.on('stdout', (m) => { const s = this.byId(m.sid); if (s) s.onLine(m.line); });
+      h.on('stdoutBatch', (m) => { const s = this.byId(m.sid); if (s) for (const l of m.lines) s.onLine(l); });
+      h.on('stderr', (m) => { const s = this.byId(m.sid); if (s) s.onStderr(m.text); });
+      h.on('exit', (m) => { const s = this.byId(m.sid); if (s) s.onExit(m.code); });
+      h.on('editorContext', (m) => { this.editorContext = m.path ? m : null; this.composer.renderChips(); });
+      h.on('theme', (m) => this.applyTheme(m));
+      h.on('workspace', (m) => { this.workspace = { root: m.workspaceRoot || '', name: m.solutionName || '' }; });
+      h.on('command', (m) => this.onCommand(m));
+      h.on('debugException', (m) => this.setDebugState(m.state));
+      h.on('debugResumed', () => this.setDebugState(null));
+    }
+
+    onCommand(m) {
+      switch (m.name) {
+        case 'newSession': return this.newSession();
+        case 'newWorktreeSession': return this.newWorktreeSession();
+        case 'focus': this.setView('chat'); return this.composer.input.focus();
+        case 'showAgents': return this.setView('agents');
+        case 'history': return this.openHistory();
+        case 'askAboutSelection':
+          this.setView('chat');
+          this.composer.includeContext = true;
+          this.composer.renderChips();
+          if (m.arg) this.composer.insert(String(m.arg));
+          return this.composer.input.focus();
+        case 'fixErrors':
+          this.setView('chat');
+          return this.composer.attachErrors().then(() => this.composer.input.focus());
+        case 'interrupt':
+          return this.current && this.current.interrupt();
+        case 'git':
+          return CV.gitDialog(this);
+        case 'explainException':
+          this.setView('chat');
+          if (!m.arg) return this.toast(CV.t.debugNotPaused);
+          return CV.devloop.sendDebug(this, m.arg, false);
+      }
+    }
+
+    applyTheme(t) {
+      const r = document.documentElement;
+      if (t.vars) for (const [k, v] of Object.entries(t.vars)) if (v) r.style.setProperty(k, v);
+      r.dataset.theme = t.dark === false ? 'light' : 'dark';
+    }
+
+    byId(id) { return this.sessions.find((s) => s.id === id); }
+
+    // ---------- Sessions ----------
+    newSession(opts = {}) {
+      const s = new CV.Session(Object.assign({
+        cwd: this.workspace.root,
+        model: this.settings.model,
+        permissionMode: this.settings.permissionMode || 'default',
+        allowBypass: this.settings.allowBypass,
+        cliPath: this.settings.cliPath,
+      }, opts));
+      this.sessions.push(s);
+      const view = new CV.render.ChatView(s, this);
+      this.views.set(s.id, view);
+      this.chatHost.append(view.root);
+      this.wireSession(s);
+      this.selectSession(s, 'chat');
+      s.start();
+      return s;
+    }
+
+    async newWorktreeSession() {
+      let wt;
+      try {
+        wt = await CV.host.request('createWorktree', { cwd: this.workspace.root }, 60000);
+      } catch (e) {
+        this.toast(CV.t.worktreeFailed(e.message));
+        return;
+      }
+      const s = this.newSession({ cwd: wt.path, worktree: wt, title: wt.branch });
+      return s;
+    }
+
+    // Exception caught by the debugger: show the banner above the composer.
+    setDebugState(state) {
+      this.debugState = state || null;
+      this.composer.renderDock();
+      if (state) { this.setView('chat'); CV.host.send('attention', {}); }
+    }
+
+    wireSession(s) {
+      CV.devloop.attach(this, s);
+      const isCur = () => this.current === s;
+      const agentsDirty = () => { this.agentsView.invalidate(); this.renderAgentsBtn(); };
+      s.on('status', () => { this.renderTabs(); this.renderAttention(); agentsDirty(); if (isCur()) this.composer.updateSend(); });
+      s.on('title', () => this.renderTabs());
+      s.on('mode', () => isCur() && this.composer.renderMode());
+      s.on('model', () => isCur() && this.composer.renderModel());
+      s.on('init', () => { if (isCur()) { this.composer.renderModel(); this.composer.renderMode(); } });
+      s.on('meta', () => isCur() && (this.composer.renderMeta(), this.composer.renderModel()));
+      s.on('permissions', () => { if (isCur()) this.composer.renderDock(); this.renderAttention(); agentsDirty(); });
+      s.on('todos', () => isCur() && this.composer.renderTodos());
+      s.on('turnEnd', () => { if (isCur()) this.composer.renderTodos(); });
+      s.on('agent', (a) => { agentsDirty(); if (CV.agentsUI.drawerAgent() === a) CV.agentsUI.renderDrawer(); });
+      s.on('agents', agentsDirty);
+      s.on('activity', agentsDirty);
+      s.on('attention', () => CV.host.send('attention', {})); // the banner at the top already shows who is waiting
+      s.on('fatal', (msg) => {
+        if (/not found|cannot find|no such file/i.test(msg)) this.showCliMissing({ error: msg });
+        else s.addItem({ kind: 'system', level: 'error', text: msg, action: 'restart' });
+      });
+    }
+
+    selectSession(s, view) {
+      this.current = s;
+      for (const [id, v] of this.views) v.root.hidden = id !== s.id;
+      this.renderTabs();
+      this.composer.bind(s);
+      if (view) this.setView(view);
+      const v = this.views.get(s.id);
+      if (v) requestAnimationFrame(() => v.scroll());
+    }
+
+    closeSession(s) {
+      const busy = s.status === 'busy' || s.status === 'waiting';
+      if (busy && !confirm(CV.t.closeBusySession(s.title))) return;
+      s.dispose();
+      const i = this.sessions.indexOf(s);
+      this.sessions.splice(i, 1);
+      const v = this.views.get(s.id);
+      if (v) v.root.remove();
+      this.views.delete(s.id);
+      if (!this.sessions.length) this.newSession();
+      else if (this.current === s) this.selectSession(this.sessions[Math.max(0, i - 1)]);
+      else this.renderTabs();
+      this.agentsView.invalidate();
+      this.renderAgentsBtn();
+    }
+
+    runPrompt(text) {
+      if (!this.current) this.newSession();
+      this.setView('chat');
+      this.composer.input.value = text;
+      this.composer.submit();
+    }
+
+    showAgents(s) {
+      this.agentsView.focusSession = s || null;
+      this.setView('agents');
+    }
+
+    // ---------- Views ----------
+    setView(v) {
+      this.view = v;
+      this.chatHost.hidden = v !== 'chat';
+      this.agentsView.root.hidden = v !== 'agents';
+      this.agentsView.visible = v === 'agents';
+      this.composer.root.hidden = v !== 'chat';
+      this.root.dataset.view = v;
+      if (v === 'agents') this.agentsView.render();
+      this.renderAgentsBtn();
+      this.renderAttention();
+    }
+
+    toggleView() { this.setView(this.view === 'agents' ? 'chat' : 'agents'); }
+
+    renderAgentsBtn() {
+      const b = this.agentsBtn;
+      clear(b);
+      let running = 0, waiting = 0;
+      for (const s of this.sessions) {
+        for (const a of s.agents.values()) { if (a.waiting) waiting++; else if (a.status === 'running') running++; }
+        if (s.status === 'busy') running++;
+        if (s.status === 'waiting' && ![...s.agents.values()].some((a) => a.waiting)) waiting++;
+      }
+      b.classList.toggle('active', this.view === 'agents');
+      b.setAttribute('aria-pressed', String(this.view === 'agents'));
+      b.append(icon(this.view === 'agents' ? 'chat' : 'agents'), el('span.vt-label', this.view === 'agents' ? CV.t.conversation : CV.t.agents));
+      if (this.view !== 'agents' && (running || waiting)) {
+        b.append(el('span.vt-badge' + (waiting ? '.wait' : ''), String(running + waiting)));
+      }
+    }
+
+    renderTabs() {
+      clear(this.tabs);
+      for (const s of this.sessions) {
+        const tab = el('div.tab' + (s === this.current ? '.active' : ''), { role: 'tab', 'aria-selected': String(s === this.current), style: { '--h': String(s.hue) }, title: s.title + (s.worktree ? `\n${CV.t.worktreeBadge}: ${s.worktree.branch}` : '') },
+          el('span.tab-status.ts-' + s.status),
+          el('span.tab-title', s.title),
+          s.worktree ? icon('branch', 'tab-branch') : null,
+          this.sessions.length > 1 || s.items.length ? el('button.tab-close', { title: CV.t.closeSession, onclick: (e) => { e.stopPropagation(); this.closeSession(s); } }, icon('close')) : null
+        );
+        tab.addEventListener('click', () => this.selectSession(s, 'chat'));
+        this.tabs.append(tab);
+      }
+      const act = this.tabs.querySelector('.tab.active');
+      if (act) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+
+    // Banner at the top when another session needs an answer.
+    renderAttention() {
+      clear(this.attention);
+      const waiting = this.sessions.filter((s) => s.status === 'waiting' && (s !== this.current || this.view !== 'chat'));
+      this.attention.hidden = !waiting.length;
+      for (const s of waiting) {
+        this.attention.append(el('button.attention-item', { style: { '--h': String(s.hue) }, onclick: () => this.selectSession(s, 'chat') },
+          el('span.dot'), el('span', `${s.title}: ${CV.t.waiting.toLowerCase()}`), icon('chevron')));
+      }
+    }
+
+    openNewMenu(anchor) {
+      this.composer.showMenu(anchor, [
+        { label: CV.t.newSession, hint: CV.t.newSessionHint, run: () => this.newSession() },
+        { label: CV.t.newWorktreeSession, hint: CV.t.newWorktreeHint, run: () => this.newWorktreeSession() },
+      ]);
+      const m = this.composer._menu;
+      if (m) {
+        const r = anchor.getBoundingClientRect();
+        m.style.bottom = '';
+        m.style.top = r.bottom + 6 + 'px';
+        m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 8)) + 'px';
+      }
+    }
+
+    // ---------- History ----------
+    async openHistory() {
+      const overlay = el('div.overlay', { onclick: (e) => { if (e.target === overlay) overlay.remove(); } });
+      const panel = el('div.history', { role: 'dialog', 'aria-label': CV.t.historyTitle });
+      const list = el('div.history-list', el('div.muted.pad', '…'));
+      panel.append(el('header.history-head', el('h2', CV.t.historyTitle), el('button.icon-btn', { title: CV.t.close, onclick: () => overlay.remove() }, icon('close'))), list);
+      overlay.append(panel);
+      document.body.append(overlay);
+      overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') overlay.remove(); });
+      let items = [];
+      try { items = (await CV.host.request('listHistory', { cwd: this.workspace.root })) || []; } catch {}
+      clear(list);
+      if (!items.length) { list.append(el('p.muted.pad', CV.t.historyEmpty)); return; }
+      for (const h of items) {
+        list.append(el('button.history-item', {
+          onclick: async () => { overlay.remove(); this.resume(h); },
+        }, el('span.history-title', truncate(h.title || h.sessionId, 90)), el('span.history-when', fmtAgo(h.mtime))));
+      }
+      const first = list.querySelector('button');
+      if (first) first.focus();
+    }
+
+    async resume(h) {
+      const open = this.sessions.find((s) => s.cliSessionId === h.sessionId);
+      if (open) return this.selectSession(open, 'chat');
+      // Reuse the current session if it is still empty.
+      const cur = this.current;
+      if (cur && !cur.items.length && cur.status !== 'busy') this.closeSessionSilently(cur);
+      const s = new CV.Session({ cwd: h.cwd || this.workspace.root, resumeId: h.sessionId, title: h.title, model: this.settings.model, permissionMode: this.settings.permissionMode, allowBypass: this.settings.allowBypass, cliPath: this.settings.cliPath });
+      try {
+        const r = await CV.host.request('loadHistory', { sessionId: h.sessionId, cwd: h.cwd || this.workspace.root }, 20000);
+        if (r && r.lines) s.replay(r.lines);
+      } catch {}
+      s.cliSessionId = h.sessionId;
+      this.sessions.push(s);
+      const view = new CV.render.ChatView(s, this);
+      this.views.set(s.id, view);
+      this.chatHost.append(view.root);
+      this.wireSession(s);
+      this.selectSession(s, 'chat');
+      s.start();
+    }
+
+    closeSessionSilently(s) {
+      s.dispose();
+      this.sessions.splice(this.sessions.indexOf(s), 1);
+      const v = this.views.get(s.id);
+      if (v) v.root.remove();
+      this.views.delete(s.id);
+    }
+
+    // ---------- Misc ----------
+    showCliMissing(info) {
+      clear(this.chatHost);
+      this.composer.root.hidden = true;
+      this.chatHost.hidden = false;
+      const cmd = 'npm install -g @anthropic-ai/claude-code';
+      const box = el('div.cli-missing',
+        el('div.empty-mark', CV.util.appMark(28)),
+        el('h1', CV.t.cliMissingTitle),
+        el('p', CV.t.cliMissingBody),
+        el('div.codeblock', el('div.codeblock-bar', el('span.codeblock-lang', 'PowerShell'), el('span.spacer'), CV.md.copyButton(cmd)), CV.md.code(cmd, 'powershell')),
+        el('p.muted', CV.t.cliMissingAfter),
+        info && info.error ? el('p.muted.small', info.error) : null,
+        el('button.btn.btn-primary', { onclick: () => location.reload() }, CV.t.retry)
+      );
+      this.chatHost.append(box);
+    }
+
+    fatal(msg) {
+      clear(this.chatHost);
+      this.chatHost.append(el('div.notice.notice-error', msg));
+    }
+
+    toast(msg) {
+      const t = this.toastEl;
+      t.textContent = msg;
+      t.hidden = false;
+      t.classList.add('show');
+      clearTimeout(this._toastT);
+      this._toastT = setTimeout(() => { t.classList.remove('show'); setTimeout(() => (t.hidden = true), 200); }, 3200);
+    }
+
+    saveSettings() {
+      CV.host.send('saveSettings', { settings: this.settings });
+    }
+
+    onGlobalKey(e) {
+      if (e.ctrlKey && e.key.toLowerCase() === 'n' && e.shiftKey) { e.preventDefault(); this.newSession(); }
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a') { e.preventDefault(); this.toggleView(); }
+      if (e.ctrlKey && e.key === 'Tab' && this.sessions.length > 1) {
+        e.preventDefault();
+        const i = this.sessions.indexOf(this.current);
+        this.selectSession(this.sessions[(i + (e.shiftKey ? -1 : 1) + this.sessions.length) % this.sessions.length]);
+      }
+    }
+
+    tick() {
+      const live = this.sessions.some((s) => s.turnStart || [...s.agents.values()].some((a) => a.status === 'running'));
+      if (!live) return;
+      const v = this.current && this.views.get(this.current.id);
+      if (v && this.view === 'chat') v.tick();
+      if (this.view === 'agents') this.agentsView.render();
+      const da = CV.agentsUI.drawerAgent();
+      if (da && da.status === 'running') CV.agentsUI.renderDrawer();
+    }
+  }
+
+  CV.App = App;
+  window.addEventListener('DOMContentLoaded', () => {
+    CV.app = new App();
+    CV.app.boot();
+  });
+})();

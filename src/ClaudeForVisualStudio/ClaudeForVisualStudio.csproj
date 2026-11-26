@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <MinimumVisualStudioVersion>17.0</MinimumVisualStudioVersion>
+    <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
+  </PropertyGroup>
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <SchemaVersion>2.0</SchemaVersion>
+    <ProjectTypeGuids>{82b43b9b-a64c-4715-b499-d71e9ca2bd60};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
+    <ProjectGuid>{1A519AEA-02C5-42C6-8F63-61D31C6002CA}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>ClaudeForVisualStudio</RootNamespace>
+    <AssemblyName>ClaudeForVisualStudio</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <LangVersion>latest</LangVersion>
+    <GeneratePkgDefFile>true</GeneratePkgDefFile>
+    <UseCodebase>true</UseCodebase>
+    <IncludeAssemblyInVSIXContainer>true</IncludeAssemblyInVSIXContainer>
+    <IncludeDebugSymbolsInVSIXContainer>true</IncludeDebugSymbolsInVSIXContainer>
+    <IncludeDebugSymbolsInLocalVSIXDeployment>false</IncludeDebugSymbolsInLocalVSIXDeployment>
+    <CopyBuildOutputToOutputDirectory>true</CopyBuildOutputToOutputDirectory>
+    <CopyOutputSymbolsToOutputDirectory>true</CopyOutputSymbolsToOutputDirectory>
+    <StartAction>Program</StartAction>
+    <StartProgram Condition="'$(DevEnvDir)' != ''">$(DevEnvDir)devenv.exe</StartProgram>
+    <StartArguments>/rootsuffix Exp</StartArguments>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="ClaudeForVisualStudioPackage.cs" />
+    <Compile Include="PackageIds.cs" />
+    <Compile Include="Bridge\HostBridge.cs" />
+    <Compile Include="Cli\ClaudeProcess.cs" />
+    <Compile Include="Cli\CliLocator.cs" />
+    <Compile Include="Commands\ClaudeCommands.cs" />
+    <Compile Include="Editor\EditorService.cs" />
+    <Compile Include="Editor\ThemeService.cs" />
+    <Compile Include="IdeTools\BuildService.cs" />
+    <Compile Include="IdeTools\DebuggerService.cs" />
+    <Compile Include="IdeTools\IdeToolDispatcher.cs" />
+    <Compile Include="IdeTools\IdeToolResult.cs" />
+    <Compile Include="IdeTools\RoslynNavigator.cs" />
+    <Compile Include="Infrastructure\JobObject.cs" />
+    <Compile Include="Infrastructure\NativeMethods.cs" />
+    <Compile Include="Infrastructure\ProcessRunner.cs" />
+    <Compile Include="Options\GeneralOptions.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Services\GitService.cs" />
+    <Compile Include="Services\PathUtilities.cs" />
+    <Compile Include="Services\SessionHistoryService.cs" />
+    <Compile Include="Services\SettingsStore.cs" />
+    <Compile Include="Services\WorkspaceService.cs" />
+    <Compile Include="ToolWindow\ClaudeToolWindow.cs" />
+    <Compile Include="ToolWindow\ClaudeToolWindowControl.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="source.extension.vsixmanifest">
+      <SubType>Designer</SubType>
+    </None>
+    <VSCTCompile Include="ClaudeForVisualStudio.vsct">
+      <ResourceName>Menus.ctmenu</ResourceName>
+    </VSCTCompile>
+    <Content Include="Resources\Icon.png">
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
+    <Content Include="Resources\Preview.png">
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
+    <Content Include="Resources\Commands.png" />
+    <!-- The repository LICENSE is packaged as LICENSE.txt (referenced by source.extension.vsixmanifest). -->
+    <Content Include="..\..\LICENSE">
+      <Link>LICENSE.txt</Link>
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
+    <!-- Web UI hosted in WebView2. The dev\ folder (browser harness) is not shipped. -->
+    <Content Include="web\**\*" Exclude="web\dev\**">
+      <IncludeInVSIX>true</IncludeInVSIX>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Design" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="WindowsBase" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.0.32112.339" ExcludeAssets="runtime">
+      <IncludeAssets>compile; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.14.2101">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <!-- Roslyn, for semantic navigation. Compile-time only: at runtime the extension uses the Roslyn Visual Studio already loaded. -->
+    <PackageReference Include="Microsoft.VisualStudio.LanguageServices" Version="4.0.1" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.Common" Version="4.0.1" ExcludeAssets="runtime" />
+    <!-- Deliberately old: Visual Studio ships a newer WebView2 and binding-redirects to it. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.1823.32" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <Import Project="$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets" Condition="'$(VSToolsPath)' != ''" />
+
+  <!-- Roslyn and the VS libraries ship with Visual Studio: do not copy (or package) these transitive dependencies. -->
+  <Target Name="ExcludeVsProvidedAssemblies" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('Microsoft.CodeAnalysis')) Or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.VisualStudio.')) Or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.ServiceHub')) Or $([System.String]::Copy('%(Filename)').StartsWith('StreamJsonRpc')) Or $([System.String]::Copy('%(Filename)').StartsWith('Nerdbank')) Or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Build')) Or '%(Filename)' == 'System.Collections.Immutable' Or '%(Filename)' == 'System.Reflection.Metadata' Or '%(Filename)' == 'Newtonsoft.Json'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The native WebView2 loader must ship inside the VSIX, next to the managed assembly. -->
+  <Target Name="IncludeWebView2LoaderInVsix" BeforeTargets="GetVsixSourceItems">
+    <ItemGroup>
+      <VSIXSourceItem Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" Condition="Exists('$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll')">
+        <VSIXSubPath>runtimes\win-x64\native</VSIXSubPath>
+      </VSIXSourceItem>
+      <VSIXSourceItem Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-arm64\native\WebView2Loader.dll" Condition="Exists('$(PkgMicrosoft_Web_WebView2)\runtimes\win-arm64\native\WebView2Loader.dll')">
+        <VSIXSubPath>runtimes\win-arm64\native</VSIXSubPath>
+      </VSIXSourceItem>
+    </ItemGroup>
+  </Target>
+</Project>

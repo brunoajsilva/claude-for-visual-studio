@@ -1,0 +1,55 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+*.vsix
+*.pkgdef
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.rsuser
+*.cache
+*.binlog
+TestResults/
+*.trx
+
+# NuGet
+packages/
+*.nupkg
+*.snupkg
+project.lock.json
+project.assets.json
+
+# JetBrains Rider / ReSharper
+.idea/
+*.sln.iml
+riderModule.iml
+/_ReSharper.Caches/
+_ReSharper*/
+*.[Rr]e[Ss]harper
+*.DotSettings.user
+.fleet/
+
+# VS Code
+.vscode/*
+!.vscode/extensions.json
+
+# Node tooling for the web UI (vendor libraries are committed under web/vendor)
+node_modules/
+
+# Python tooling (UI screenshot scripts)
+__pycache__/
+.venv/
+
+# Claude Code local state
+.claude/settings.local.json
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini

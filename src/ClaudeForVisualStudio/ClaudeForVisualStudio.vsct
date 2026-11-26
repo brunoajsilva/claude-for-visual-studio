@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+
+  <Commands package="guidClaudePackage">
+
+    <Menus>
+      <!-- Tools > Claude Code -->
+      <Menu guid="guidClaudeCmdSet" id="ClaudeSubMenu" priority="0x0100" type="Menu">
+        <Parent guid="guidClaudeCmdSet" id="ToolsMenuGroup" />
+        <Strings>
+          <ButtonText>Claude Code</ButtonText>
+        </Strings>
+      </Menu>
+    </Menus>
+
+    <Groups>
+      <Group guid="guidClaudeCmdSet" id="ToolsMenuGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS" />
+      </Group>
+      <Group guid="guidClaudeCmdSet" id="ClaudeMenuGroupMain" priority="0x0100">
+        <Parent guid="guidClaudeCmdSet" id="ClaudeSubMenu" />
+      </Group>
+      <Group guid="guidClaudeCmdSet" id="ClaudeMenuGroupSessions" priority="0x0200">
+        <Parent guid="guidClaudeCmdSet" id="ClaudeSubMenu" />
+      </Group>
+      <Group guid="guidClaudeCmdSet" id="DebugMenuGroup" priority="0x0700">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_DEBUG" />
+      </Group>
+      <Group guid="guidClaudeCmdSet" id="EditorContextGroup" priority="0x0100">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_CODEWIN" />
+      </Group>
+    </Groups>
+
+    <Buttons>
+      <Button guid="guidClaudeCmdSet" id="cmdidOpenClaude" priority="0x0100" type="Button">
+        <Parent guid="guidSHLMainMenu" id="IDG_VS_WNDO_OTRWNDWS1" />
+        <Icon guid="guidCommandImages" id="bmpClaude" />
+        <Strings>
+          <ButtonText>Claude Code</ButtonText>
+          <CanonicalName>.Claude.Open</CanonicalName>
+          <LocCanonicalName>.Claude.Open</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="guidClaudeCmdSet" id="cmdidNewSession" priority="0x0100" type="Button">
+        <Parent guid="guidClaudeCmdSet" id="ClaudeMenuGroupSessions" />
+        <Strings>
+          <ButtonText>New Session</ButtonText>
+          <CanonicalName>.Claude.NewSession</CanonicalName>
+          <LocCanonicalName>.Claude.NewSession</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="guidClaudeCmdSet" id="cmdidNewWorktreeSession" priority="0x0110" type="Button">
+        <Parent guid="guidClaudeCmdSet" id="ClaudeMenuGroupSessions" />
+        <Strings>
+          <ButtonText>New Session in Isolated Worktree</ButtonText>
+          <CanonicalName>.Claude.NewWorktreeSession</CanonicalName>
+          <LocCanonicalName>.Claude.NewWorktreeSession</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="guidClaudeCmdSet" id="cmdidShowAgents" priority="0x0120" type="Button">
+        <Parent guid="guidClaudeCmdSet" id="ClaudeMenuGroupSessions" />
+        <Icon guid="guidCommandImages" id="bmpAgents" />
+        <Strings>
+          <ButtonText>Agents Panel</ButtonText>
+          <CanonicalName>.Claude.ShowAgents</CanonicalName>
+          <LocCanonicalName>.Claude.ShowAgents</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="guidClaudeCmdSet" id="cmdidShowHistory" priority="0x0130" type="Button">
+        <Parent guid="guidClaudeCmdSet" id="ClaudeMenuGroupSessions" />
+        <Strings>
+          <ButtonText>Resume Previous Session…</ButtonText>
+          <CanonicalName>.Claude.History</CanonicalName>
+          <LocCanonicalName>.Claude.History</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="guidClaudeCmdSet" id="cmdidAskAboutSelection" priority="0x0100" type="Button">
+        <Parent guid="guidClaudeCmdSet" id="EditorContextGroup" />
+        <Icon guid="guidCommandImages" id="bmpAsk" />
+        <Strings>
+          <ButtonText>Ask Claude</ButtonText>
+          <CanonicalName>.Claude.AskAboutSelection</CanonicalName>
+          <LocCanonicalName>.Claude.AskAboutSelection</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="guidClaudeCmdSet" id="cmdidFixBuildErrors" priority="0x0140" type="Button">
+        <Parent guid="guidClaudeCmdSet" id="ClaudeMenuGroupSessions" />
+        <Icon guid="guidCommandImages" id="bmpBug" />
+        <Strings>
+          <ButtonText>Fix Build Errors with Claude</ButtonText>
+          <CanonicalName>.Claude.FixBuildErrors</CanonicalName>
+          <LocCanonicalName>.Claude.FixBuildErrors</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidClaudeCmdSet" id="cmdidExplainException" priority="0x0100" type="Button">
+        <Parent guid="guidClaudeCmdSet" id="DebugMenuGroup" />
+        <Icon guid="guidCommandImages" id="bmpBug" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Explain Exception with Claude</ButtonText>
+          <CanonicalName>.Claude.ExplainException</CanonicalName>
+          <LocCanonicalName>.Claude.ExplainException</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="guidClaudeCmdSet" id="cmdidCommitAndPullRequest" priority="0x0150" type="Button">
+        <Parent guid="guidClaudeCmdSet" id="ClaudeMenuGroupSessions" />
+        <Strings>
+          <ButtonText>Commit and Pull Request…</ButtonText>
+          <CanonicalName>.Claude.CommitAndPullRequest</CanonicalName>
+          <LocCanonicalName>.Claude.CommitAndPullRequest</LocCanonicalName>
+        </Strings>
+      </Button>
+    </Buttons>
+
+    <Bitmaps>
+      <Bitmap guid="guidCommandImages" href="Resources\Commands.png" usedList="bmpClaude, bmpAgents, bmpAsk, bmpBug" />
+    </Bitmaps>
+  </Commands>
+
+  <CommandPlacements>
+    <!-- "Claude Code" also appears in Tools > Claude Code. -->
+    <CommandPlacement guid="guidClaudeCmdSet" id="cmdidOpenClaude" priority="0x0100">
+      <Parent guid="guidClaudeCmdSet" id="ClaudeMenuGroupMain" />
+    </CommandPlacement>
+    <!-- "Explain Exception" also appears in the editor context menu, handy when the debugger stops. -->
+    <CommandPlacement guid="guidClaudeCmdSet" id="cmdidExplainException" priority="0x0110">
+      <Parent guid="guidClaudeCmdSet" id="EditorContextGroup" />
+    </CommandPlacement>
+  </CommandPlacements>
+
+  <KeyBindings>
+    <!-- Ctrl+Alt+K opens or focuses Claude. Rebind in Tools > Options > Environment > Keyboard (Claude.Open). -->
+    <KeyBinding guid="guidClaudeCmdSet" id="cmdidOpenClaude" editor="guidVSStd97" key1="K" mod1="Control Alt" />
+    <KeyBinding guid="guidClaudeCmdSet" id="cmdidAskAboutSelection" editor="guidVSStd97" key1="K" mod1="Control Shift Alt" />
+  </KeyBindings>
+
+  <Symbols>
+    <GuidSymbol name="guidClaudePackage" value="{7f27dd46-ffeb-4b97-94b0-82de62a52f41}" />
+
+    <GuidSymbol name="guidClaudeCmdSet" value="{f38a6bd1-a12c-4da7-9dac-dfdfc0eeb22f}">
+      <IDSymbol name="ToolsMenuGroup" value="0x1020" />
+      <IDSymbol name="ClaudeSubMenu" value="0x1021" />
+      <IDSymbol name="ClaudeMenuGroupMain" value="0x1022" />
+      <IDSymbol name="ClaudeMenuGroupSessions" value="0x1023" />
+      <IDSymbol name="EditorContextGroup" value="0x1024" />
+      <IDSymbol name="DebugMenuGroup" value="0x1025" />
+
+      <IDSymbol name="cmdidOpenClaude" value="0x0100" />
+      <IDSymbol name="cmdidNewSession" value="0x0101" />
+      <IDSymbol name="cmdidNewWorktreeSession" value="0x0102" />
+      <IDSymbol name="cmdidShowAgents" value="0x0103" />
+      <IDSymbol name="cmdidAskAboutSelection" value="0x0104" />
+      <IDSymbol name="cmdidFixBuildErrors" value="0x0105" />
+      <IDSymbol name="cmdidShowHistory" value="0x0106" />
+      <IDSymbol name="cmdidExplainException" value="0x0107" />
+      <IDSymbol name="cmdidCommitAndPullRequest" value="0x0108" />
+    </GuidSymbol>
+
+    <GuidSymbol name="guidCommandImages" value="{3b2c4a1e-6f0d-4d7b-9a43-2c8f5d1e7a90}">
+      <IDSymbol name="bmpClaude" value="1" />
+      <IDSymbol name="bmpAgents" value="2" />
+      <IDSymbol name="bmpAsk" value="3" />
+      <IDSymbol name="bmpBug" value="4" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>
