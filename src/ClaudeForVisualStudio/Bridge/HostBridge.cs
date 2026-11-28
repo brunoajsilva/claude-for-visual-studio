@@ -99,6 +99,11 @@ namespace ClaudeForVisualStudio.Bridge
                 }
             }
 
+            foreach (var sessionId in _processes.Keys)
+            {
+                ContextService.CleanupSession(sessionId);
+            }
+
             _processes.Clear();
             _disposal.Dispose();
         }
@@ -163,6 +168,20 @@ namespace ClaudeForVisualStudio.Bridge
                 ["createWorktree"] = async m => await WorkspaceService.Instance.CreateWorktreeAsync(Cwd(m), Options.WorktreeRoot),
                 ["saveSettings"] = m => CompleteAsync(() => SettingsStore.Save(m["settings"] as JObject ?? new JObject())),
 
+                // Context files, rules and skills (Context panel)
+                ["contextList"] = m => OffThread(() => ContextService.List(Cwd(m))),
+                ["contextPickFiles"] = m => Task.FromResult<JToken>(ContextService.PickFiles((string)m["title"])),
+                ["contextAdd"] = m => OffThread(() => ContextService.Add((string)m["scope"], ((JArray)m["paths"]).Select(p => (string)p).ToList(), Cwd(m))),
+                ["contextRemove"] = m => OffThread(() => ContextService.Remove((string)m["scope"], (string)m["path"], Cwd(m))),
+                ["contextSetRuleEnabled"] = m => OffThread(() => ContextService.SetRuleEnabled((string)m["path"], (bool)m["enabled"], Cwd(m))),
+                ["contextDeleteRule"] = m => OffThread(() => ContextService.DeleteRule((string)m["path"], Cwd(m))),
+                ["skillsList"] = m => OffThread(() => SkillService.List(Cwd(m))),
+                ["skillsPickSource"] = m => Task.FromResult<JToken>(SkillService.PickSource()),
+                ["skillsInspect"] = m => OffThread(() => SkillService.Inspect((string)m["path"], Cwd(m))),
+                ["skillsInstall"] = m => OffThread(() => SkillService.Install((string)m["path"], (string)m["scope"], (bool?)m["replace"] ?? false, Cwd(m))),
+                ["skillsSetEnabled"] = m => OffThread(() => SkillService.SetEnabled((string)m["scope"], (string)m["name"], (bool)m["enabled"], Cwd(m))),
+                ["skillsRemove"] = m => OffThread(() => SkillService.Remove((string)m["scope"], (string)m["name"], (bool?)m["enabled"] ?? true, Cwd(m))),
+
                 // Visual Studio tools (MCP server) and debugger
                 ["ide"] = async m => (await IdeToolDispatcher.CallAsync((string)m["tool"], m["args"] as JObject, Cwd(m), _disposal.Token)).ToJson(),
                 ["debugState"] = async m =>
@@ -188,6 +207,9 @@ namespace ClaudeForVisualStudio.Bridge
                 },
             };
         }
+
+        /// <summary>Runs file system work on a background thread; the reply is the JSON it returns.</summary>
+        private static Task<JToken> OffThread(Func<JToken> work) => Task.Run(work);
 
         /// <summary>Runs a synchronous handler and returns an empty reply.</summary>
         private static Task<JToken> CompleteAsync(Action action)
@@ -236,12 +258,16 @@ namespace ClaudeForVisualStudio.Bridge
             var arguments = (message["args"] as JArray)?.Select(a => (string)a).ToList() ?? new List<string>();
             var extraArguments = Options.ExtraArguments;
             var workingDirectory = (string)message["cwd"];
+            var solutionRoot = WorkspaceService.Instance.GetRoot(); // worktree sessions share the context of their solution
 
             if (_processes.TryGetValue(sessionId, out var previous))
             {
                 previous.Dispose();
                 _processes.Remove(sessionId);
             }
+
+            var context = await ContextService.PrepareSessionAsync(sessionId, solutionRoot, cli, extraArguments);
+            arguments.AddRange(context.Arguments);
 
             var process = await Task.Run(() => ClaudeProcess.Start(sessionId, cli, workingDirectory, arguments, extraArguments));
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
@@ -251,7 +277,7 @@ namespace ClaudeForVisualStudio.Bridge
             process.Exited += code => RunInBackground(() => OnProcessExitedAsync(sessionId, process, code), "ProcessExit");
 
             _processes[sessionId] = process;
-            return new JObject { ["pid"] = process.ProcessId, ["cliPath"] = cli.Path };
+            return new JObject { ["pid"] = process.ProcessId, ["cliPath"] = cli.Path, ["contextWarning"] = context.Warning };
         }
 
         private async Task OnProcessExitedAsync(string sessionId, ClaudeProcess process, int code)
@@ -261,6 +287,7 @@ namespace ClaudeForVisualStudio.Bridge
             if (_processes.TryGetValue(sessionId, out var current) && current == process)
             {
                 _processes.Remove(sessionId);
+                ContextService.CleanupSession(sessionId);
             }
 
             Post(new JObject { ["type"] = "exit", ["sid"] = sessionId, ["code"] = code });
@@ -269,6 +296,7 @@ namespace ClaudeForVisualStudio.Bridge
         private async Task<JToken> KillProcessAsync(JObject message)
         {
             var sessionId = (string)message["sid"];
+            ContextService.CleanupSession(sessionId);
             if (_processes.TryGetValue(sessionId, out var process))
             {
                 _processes.Remove(sessionId);

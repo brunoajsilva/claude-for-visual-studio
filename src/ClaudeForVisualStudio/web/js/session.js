@@ -80,7 +80,8 @@
     async start() {
       this.setStatus('starting');
       try {
-        await CV.host.request('startProcess', { sid: this.id, cwd: this.cwd, args: this.buildArgs(), cliPath: this.cliPathOverride });
+        const started = await CV.host.request('startProcess', { sid: this.id, cwd: this.cwd, args: this.buildArgs(), cliPath: this.cliPathOverride });
+        if (started && started.contextWarning) this.addItem({ kind: 'system', level: 'warn', text: started.contextWarning });
       } catch (e) {
         this.setStatus('error');
         this.emit('fatal', e.message || String(e));

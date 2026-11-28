@@ -54,6 +54,7 @@
       this.modeBtn = el('button.mode-btn');
       this.modelBtn = el('button.model-btn');
       this.meta = el('span.meta');
+      this.ctxLine = el('div.ctxline', { hidden: true });
       this.popup = el('div.popup', { hidden: true, role: 'listbox' });
 
       const box = el('div.composer',
@@ -61,7 +62,8 @@
         el('div.input-row', this.input, this.sendBtn),
         el('div.footer', this.modeBtn, this.modelBtn, el('span.spacer'), this.meta,
           this.verifyBtn = el('button.icon-btn.verify-btn', { title: CV.t.verifyMenu, onclick: () => this.openVerifyMenu() }, icon('check')),
-          el('button.icon-btn', { title: CV.t.gitButton, onclick: () => CV.gitDialog(this.app) }, icon('branch')))
+          el('button.icon-btn', { title: CV.t.gitButton, onclick: () => CV.gitDialog(this.app) }, icon('branch'))),
+        this.ctxLine
       );
       this.box = box;
       box.append(this.popup);
@@ -219,6 +221,18 @@
         label: m.displayName, hint: m.description, active: (s.model || 'default') === m.value,
         run: () => { s.setModel(m.value); this.app.settings.model = m.value; this.app.saveSettings(); },
       })));
+    }
+
+    // ---------- Extra context files (Context panel) ----------
+    renderContextChip() {
+      const info = this.app.contextInfo;
+      clear(this.ctxLine);
+      this.ctxLine.hidden = !info || !info.files;
+      if (this.ctxLine.hidden) return;
+      const approx = info.tokens >= 1000 ? (info.tokens / 1000).toFixed(1).replace(/\.0$/, '').replace('.', CV.lang === 'pt-PT' ? ',' : '.') + 'k' : String(info.tokens);
+      this.ctxLine.append(
+        el('span.fhint', CV.t.cxMeterHint),
+        el('button.cx-meter', { title: CV.t.cxButton, onclick: () => CV.contextDialog(this.app) }, icon('book'), CV.t.cxMeter(info.files, approx)));
     }
 
     // ---------- Context and usage ----------

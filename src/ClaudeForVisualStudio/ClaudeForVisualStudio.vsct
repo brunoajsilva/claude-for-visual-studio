@@ -121,6 +121,15 @@
           <LocCanonicalName>.Claude.CommitAndPullRequest</LocCanonicalName>
         </Strings>
       </Button>
+
+      <Button guid="guidClaudeCmdSet" id="cmdidManageContext" priority="0x0160" type="Button">
+        <Parent guid="guidClaudeCmdSet" id="ClaudeMenuGroupSessions" />
+        <Strings>
+          <ButtonText>Manage Context and Skills…</ButtonText>
+          <CanonicalName>.Claude.ManageContext</CanonicalName>
+          <LocCanonicalName>.Claude.ManageContext</LocCanonicalName>
+        </Strings>
+      </Button>
     </Buttons>
 
     <Bitmaps>
@@ -165,6 +174,7 @@
       <IDSymbol name="cmdidShowHistory" value="0x0106" />
       <IDSymbol name="cmdidExplainException" value="0x0107" />
       <IDSymbol name="cmdidCommitAndPullRequest" value="0x0108" />
+      <IDSymbol name="cmdidManageContext" value="0x0109" />
     </GuidSymbol>
 
     <GuidSymbol name="guidCommandImages" value="{3b2c4a1e-6f0d-4d7b-9a43-2c8f5d1e7a90}">

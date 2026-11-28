@@ -34,6 +34,11 @@ The host passes `?lang=` from `CultureInfo.CurrentUICulture` (Portuguese → `pt
 **Distribution.**
 GitHub Releases first. The Visual Studio Marketplace is possible later (MIT licence, publisher account needed); the extension must stay clearly labelled unofficial and must not use Anthropic branding.
 
+**Context and skills panel (`js/context.js`, `Services/ContextService.cs`, `SkillService.cs`).**
+Two scopes for extra context files. *This solution*: list kept locally in `%LOCALAPPDATA%\ClaudeForVisualStudio\context.json` (never in the repo), resolved by `ImportResolver` (live `@` imports, max 4 hops, cycle-safe) and passed to the CLI with `--append-system-prompt-file` (plus `--append-subagent-system-prompt-file` on CLI >= 2.1.261). Not `@` imports in the repo's CLAUDE.md, because `-p` has no dialog to approve external imports. *Global*: one managed file `~/.claude/rules/claude-vs-shared.md` of `@path` lines (live, no approval needed, shared with the terminal CLI); the extension refuses to overwrite it if it lacks the managed header. Rules in `~/.claude/rules` are switched off by moving them to `~/.claude/rules-disabled`; deleting asks for confirmation. Plugins are listed read-only, not managed. Skills: personal `~/.claude/skills`, project `.claude/skills`; disabled personal skills move to `~/.claude/skills-disabled` and disabled project skills to `%LOCALAPPDATA%\ClaudeForVisualStudio\skills-disabled\<hash>` (the repo stays clean); `.bak-<date>` folders are hidden from the list; replacing keeps a `.bak-<date>` copy; zip extraction guards against zip-slip and caps at 50 MB.
+The system prompt is fixed on a conversation's first request, so changes apply to new sessions. "Restart session" uses `--resume` and then sends `/compact`. Worktree sessions share the solution's context (the host uses the solution root, not the session cwd).
+Entry points: top bar button, chip under the composer, Tools menu command "Manage Context and Skills…" (`PackageIds.ManageContext`). Dev harness scenarios: `?ctx=1|empty|problems|skills`.
+
 ## Verified facts
 
 - Protocol and MCP wiring tested against Claude Code CLI 2.1.332 (Linux build, no credentials): `initialize`, `set_permission_mode`, `set_model`, `get_context_usage`, `get_usage`, `interrupt`, and the `visualstudio` SDK MCP server reporting `connected` with all 10 tools.
@@ -52,6 +57,8 @@ GitHub Releases first. The Visual Studio Marketplace is possible later (MIT lice
 - Worktree sessions need git 2.5+ and are removed only when the user asks.
 
 ## Open items
+
+- Context and skills panel, not yet verified against a real CLI on Windows: that `/compact` sent as a stream-json user message works after a resume; the `~/.claude/plugins/installed_plugins.json` schema used to list plugin skills; whether skills reload mid-session; that the temp context file reaches the model (check with `/context`). The C# was written without compiling; CI on `windows-latest` is the first check.
 
 - Relax the "new branch for PR" rule: mandatory only when source equals target; optional checkbox when on a shared branch with local changes.
 - Marketplace listing (icon, preview image and description already in the manifest).

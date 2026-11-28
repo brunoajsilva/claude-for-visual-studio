@@ -11,6 +11,7 @@
       this.settings = { model: null, permissionMode: 'default', allowBypass: false, cliPath: null, autoVerify: 'build' };
       this.workspace = { root: '', name: '' };
       this.editorContext = null;
+      this.contextInfo = null; // { files, tokens } of the extra context files (Context panel)
 
       this.root = document.getElementById('app');
       this.tabs = el('div.tabs', { role: 'tablist' });
@@ -21,6 +22,7 @@
         el('button.icon-btn', { title: CV.t.newSession, onclick: (e) => this.openNewMenu(e.currentTarget) }, icon('plus')),
         el('span.spacer'),
         this.agentsBtn,
+        el('button.icon-btn', { title: CV.t.cxButton, 'aria-label': CV.t.cxButton, onclick: () => CV.contextDialog(this) }, icon('book')),
         el('button.icon-btn', { title: CV.t.history, onclick: () => this.openHistory() }, icon('history'))
       );
       this.attention = el('div.attention', { hidden: true });
@@ -55,6 +57,32 @@
       if (init.debugException) this.debugState = init.debugException;
       if (!init.cliFound) { this.showCliMissing(init); return; }
       this.newSession();
+      this.refreshContextInfo();
+    }
+
+    // ---------- Extra context (Context panel) ----------
+    async refreshContextInfo() {
+      try {
+        const list = await CV.host.request('contextList', {});
+        this.setContextInfo(list.totals);
+      } catch (e) {
+        // The indicator under the composer simply stays hidden.
+      }
+    }
+
+    setContextInfo(totals) {
+      this.contextInfo = totals || null;
+      this.composer.renderContextChip();
+    }
+
+    /** Restarts the current session so it picks up changed context files, resuming the conversation. */
+    async restartCurrentSession() {
+      const s = this.current;
+      if (!s) return;
+      const hadConversation = !!s.cliSessionId;
+      await s.restart();
+      // A resumed conversation keeps the instructions it started with until it is compacted.
+      if (hadConversation && s.status === 'idle') s.sendUser('/compact', { auto: CV.t.cxRestartLabel });
     }
 
     wireHost() {
@@ -91,6 +119,8 @@
           return this.current && this.current.interrupt();
         case 'git':
           return CV.gitDialog(this);
+        case 'context':
+          return CV.contextDialog(this, m.arg);
         case 'explainException':
           this.setView('chat');
           if (!m.arg) return this.toast(CV.t.debugNotPaused);

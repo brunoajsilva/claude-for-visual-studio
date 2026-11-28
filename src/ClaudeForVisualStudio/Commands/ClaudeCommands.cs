@@ -29,6 +29,7 @@ namespace ClaudeForVisualStudio.Commands
             Register(commandService, PackageIds.ShowHistory, SendToPage("history"));
             Register(commandService, PackageIds.FixBuildErrors, SendToPage("fixErrors"));
             Register(commandService, PackageIds.CommitAndPullRequest, SendToPage("git"));
+            Register(commandService, PackageIds.ManageContext, SendToPage("context"));
             Register(commandService, PackageIds.AskAboutSelection, control =>
             {
                 ThreadHelper.ThrowIfNotOnUIThread();

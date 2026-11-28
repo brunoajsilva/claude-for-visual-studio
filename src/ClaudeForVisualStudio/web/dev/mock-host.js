@@ -90,6 +90,9 @@ public class OrderService
   function tool_delay(t) { return t === 'build' ? 2500 : t === 'run_tests' ? 3500 : 400; }
 
   function handle(m) {
+    if (window.__ctxMock && window.__ctxMock.handles(m.type)) {
+      try { const res = window.__ctxMock.run(m); return later(150, () => reply(m.id, res)); } catch (e) { return fail(m.id, String(e.message || e)); }
+    }
     switch (m.type) {
       case 'ide':
         return later(tool_delay(m.tool), () => reply(m.id, ideTool(m.tool, m.args)));
@@ -121,6 +124,7 @@ public class OrderService
         return later(400, () => reply(m.id, null));
       case 'hello':
         if (params.get('exc')) later(2500, () => toPage({ type: 'debugException', state: exceptionState }));
+        if (window.__ctxMock && window.__ctxMock.scenario) later(900, () => toPage({ type: 'command', name: 'context', arg: window.__ctxMock.scenario === 'skills' ? 'skills' : undefined }));
         return reply(m.id, {
           cliFound: params.get('nocli') ? false : true,
           workspaceRoot: ROOT,
@@ -132,7 +136,7 @@ public class OrderService
       case 'startProcess': {
         const p = new FakeCli(m.sid, m);
         procs.set(m.sid, p);
-        return reply(m.id, { pid: 4242 });
+        return reply(m.id, { pid: 4242, contextWarning: window.__ctxMock ? window.__ctxMock.contextWarning : null });
       }
       case 'write': {
         const p = procs.get(m.sid);

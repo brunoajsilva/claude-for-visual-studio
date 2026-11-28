@@ -25,5 +25,6 @@ namespace ClaudeForVisualStudio
         public const int ShowHistory = 0x0106;
         public const int ExplainException = 0x0107;
         public const int CommitAndPullRequest = 0x0108;
+        public const int ManageContext = 0x0109;
     }
 }

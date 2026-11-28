@@ -20,6 +20,7 @@ It runs the Claude Code CLI already installed on your machine and gives it a nat
 - **Build and test loop**: after Claude edits code, the extension can build and run tests, and send failures back to Claude automatically (up to two attempts).
 - **Debugger integration**: when the debugger stops on an exception, one click sends the exception, stack and locals to Claude.
 - **Commit and pull request**: Claude drafts the commit message and PR description; you pick the target branch. Works with GitHub (`gh`) and Azure DevOps (`az repos`).
+- **Context and skills panel**: share `CLAUDE.md` and workflow files across solutions, add or remove them from the UI, switch `~/.claude/rules` on and off, and install, disable or remove skills (folder, `SKILL.md` or `.zip`).
 - **Context and usage meters**, session history and resume, `@` file mentions, slash commands, isolated git worktree sessions.
 - **UI languages**: English and Portuguese (Portugal), following the Visual Studio UI language.
 

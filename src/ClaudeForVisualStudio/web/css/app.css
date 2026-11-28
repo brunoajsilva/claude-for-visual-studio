@@ -895,3 +895,106 @@ select.field { height: 30px; }
 .gitdone { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; font-size: 12.5px; }
 .gitdone > .ic { color: var(--ok); }
 .gitdlg-actions { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line-soft); margin-top: 6px; }
+
+/* ==========================================================================
+   Context and skills panel
+   ========================================================================== */
+.btn-danger { background: var(--err); color: #fff; border-color: transparent; }
+.btn-danger:hover { background: color-mix(in oklab, var(--err) 88%, white); }
+
+.cxdlg { position: relative; width: min(680px, calc(100vw - 24px)); max-height: calc(100vh - 64px); display: flex; flex-direction: column; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: 0 16px 40px color-mix(in oklab, black 40%, transparent); outline: 0; }
+.cxdlg.cx-small { width: min(420px, calc(100vw - 24px)); max-height: none; }
+.overlay.cx-sub { align-items: center; padding-top: 0; z-index: 56; }
+.cx-tabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line-soft); }
+.cx-tab { position: relative; height: 30px; padding: 0 12px; color: var(--muted); font-weight: 500; border-radius: var(--r) var(--r) 0 0; }
+.cx-tab:hover { color: var(--fg); background: var(--hover); }
+.cx-tab.active { color: var(--fg); }
+.cx-tab.active::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 1px; background: var(--accent); }
+.cx-banner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 14px 0; padding: 7px 8px 7px 10px; border-radius: var(--r); background: var(--accent-soft); border: 1px solid color-mix(in oklab, var(--accent) 35%, transparent); }
+.cx-banner[hidden], .cx-error[hidden], .cx-toast[hidden] { display: none; }
+.cx-banner .ic { color: var(--accent); }
+.cx-banner > span:not(.ic) { flex: 1; min-width: 150px; font-weight: 500; }
+.cx-error { margin: 8px 14px 0; }
+.cx-error .ic { color: var(--err); }
+.cxdlg .notice .ic { flex: none; }
+.cx-heavy { margin: 4px 0 0; }
+.cx-heavy .ic { color: var(--warn); }
+.cx-body { overflow: auto; padding: 2px 14px 10px; min-height: 120px; }
+.cx-loading { padding: 24px 0; text-align: center; color: var(--muted); }
+.cx-sec { padding: 12px 0 6px; border-top: 1px solid var(--line-soft); }
+.cx-sec:first-child, .cx-heavy + .cx-sec { border-top: 0; padding-top: 8px; }
+.cx-sec h3 { margin: 0; font: 600 12px var(--font); color: var(--muted); }
+.cx-hint { margin: 2px 0 4px; font-size: 11px; color: var(--faint); }
+.cx-list { display: flex; flex-direction: column; margin-top: 2px; }
+.cx-row { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 6px; border-radius: var(--r); min-width: 0; }
+.cx-row:hover { background: var(--hover); }
+.cx-row.warn { background: color-mix(in oklab, var(--warn) 7%, transparent); }
+.cx-row.missing { background: color-mix(in oklab, var(--warn) 10%, transparent); }
+.cx-row.missing .cx-name, .cx-row.missing .cx-ic { color: var(--warn); }
+.cx-ic { display: inline-flex; flex: none; color: var(--accent); }
+.cx-ic .ic { width: 15px; height: 15px; }
+.cx-row.off .cx-ic, .cx-row.off .cx-name, .cx-row.ro .cx-ic { color: var(--faint); }
+.cx-row.ro .cx-name { color: var(--muted); }
+.cx-main { flex: 1; min-width: 0; }
+.cx-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cx-name { font: 12.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cx-sub { font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-desc { color: var(--muted); }
+.cx-state.ok { color: var(--ok); }
+.cx-tok { flex: none; font-size: 11.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cx-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.cx-actions .icon-btn { width: 24px; height: 24px; }
+.cx-actions .icon-btn .ic { width: 14px; height: 14px; }
+.cx-add { padding: 6px 6px 2px; }
+.cx-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 8px; margin-top: 2px; border: 1px dashed var(--line); border-radius: var(--r); }
+.cx-empty p { margin: 0; color: var(--muted); }
+.cx-plug-head { display: flex; align-items: center; gap: 6px; padding: 6px 6px 2px; font-size: 12px; }
+.cx-plug-head .ic { width: 14px; height: 14px; color: var(--muted); }
+.cx-plug-head .cx-hint { margin: 0; }
+.cx-link { color: var(--accent); font-size: var(--fs-small); padding: 0 4px; }
+.cx-link:hover { text-decoration: underline; }
+.cx-switch { position: relative; width: 28px; height: 16px; border-radius: 8px; flex: none; background: var(--surface-2); border: 1px solid var(--line); margin: 0 4px; }
+.cx-switch i { position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .15s var(--ease); }
+.cx-switch.on { background: var(--accent); border-color: transparent; }
+.cx-switch.on i { background: #fff; transform: translateX(12px); }
+.cx-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cx-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line-soft); }
+.cx-total { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cx-total b { color: var(--fg); font-weight: 600; }
+.cx-total.bad b { color: var(--warn); }
+.cx-split { display: inline-flex; }
+.cx-split .btn:first-child { border-radius: var(--r) 0 0 var(--r); }
+.cx-caret { border-radius: 0 var(--r) var(--r) 0; padding: 0 6px; border-left: 1px solid color-mix(in oklab, white 30%, transparent); }
+.cx-caret .ic { transform: rotate(90deg); }
+.cx-toast { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 3; display: flex; gap: 8px; align-items: center; padding: 7px 12px; border-radius: var(--r); background: var(--fg); color: var(--bg); font-size: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); white-space: nowrap; max-width: 94%; }
+.cx-toast .cx-link { color: color-mix(in oklab, var(--accent) 80%, var(--bg)); font-weight: 600; }
+.cx-dot { opacity: .6; }
+.cx-sub-body { padding: 4px 14px 12px; display: flex; flex-direction: column; gap: 10px; }
+.cx-sub-body p { margin: 0; }
+.cx-big { font-size: 13.5px; }
+.cx-kv { display: grid; grid-template-columns: 76px 1fr; gap: 6px 10px; margin: 0; }
+.cx-kv dt { color: var(--muted); font-size: 11.5px; font-weight: 500; padding-top: 1px; }
+.cx-kv dd { margin: 0; min-width: 0; }
+.cx-break { word-break: break-all; }
+.cx-radios { display: flex; flex-direction: column; gap: 4px; }
+.cx-radio { display: flex; align-items: center; gap: 8px; font-size: 12.5px; flex-wrap: wrap; cursor: pointer; }
+.cx-radio input { accent-color: var(--accent); margin: 0; }
+.cx-radio .cx-hint { margin: 0; }
+.cx-files { display: flex; flex-direction: column; border: 1px solid var(--line-soft); border-radius: var(--r); padding: 2px; }
+.cx-file { display: flex; align-items: center; gap: 8px; padding: 3px 6px; font-size: 12px; }
+.cx-file .ic { width: 14px; height: 14px; color: var(--muted); }
+
+/* Extra line under the composer with the size of the extra context */
+.ctxline { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line-soft); padding: 3px 6px 4px; margin-top: 2px; }
+.ctxline[hidden] { display: none; }
+.ctxline .fhint { margin: 0 6px 0 0; }
+.cx-meter { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--accent-soft); color: var(--fg); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cx-meter .ic { width: 13px; height: 13px; color: var(--accent); }
+.cx-meter:hover { background: color-mix(in oklab, var(--accent) 24%, transparent); }
+
+@media (max-width: 520px) {
+  .overlay:has(.cxdlg) { padding-top: 12px; padding-left: 6px; padding-right: 6px; }
+  .cxdlg { max-height: calc(100vh - 24px); }
+  .cx-kv { grid-template-columns: 1fr; gap: 2px; }
+  .cx-kv dd { margin-bottom: 6px; }
+}

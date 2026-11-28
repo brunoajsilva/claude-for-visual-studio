@@ -76,6 +76,17 @@ async def run(b, lang, shoot):
     await pg.select_option('.gitdlg select', 'main')
     await pg.click('.gitdlg-actions .btn-primary')
     await pg.wait_for_selector('.gitdone', timeout=10000)
+    pg = await page(); watch(pg, 'context')
+    await pg.goto(f'{BASE}?speed=2&ctx=problems&{q}')
+    await pg.wait_for_selector('.cxdlg .cx-row', timeout=8000); await pg.wait_for_timeout(600)
+    await snap(pg, 'context-panel.png')
+    await pg.click('.cxdlg .cx-tab >> nth=1')
+    await pg.wait_for_selector('.cxdlg .cx-row .cx-switch', timeout=8000)
+    await pg.click('.cxdlg .cx-split .btn >> nth=0'); await pg.wait_for_selector('.cx-sub .cx-radio', timeout=8000)
+    await pg.click('.cx-sub .btn-primary'); await pg.wait_for_timeout(500)
+    body = await pg.inner_text('body')
+    if 'undefined' in body: errs.append(f'{lang} context: "undefined" in page text')
+
     # Any visible text that is a raw key or "undefined" means a missing translation.
     body = await pg.inner_text('body')
     if 'undefined' in body: errs.append(f'{lang} git: "undefined" in page text')
