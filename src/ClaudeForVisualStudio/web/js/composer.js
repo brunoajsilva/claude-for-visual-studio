@@ -227,12 +227,13 @@
     renderContextChip() {
       const info = this.app.contextInfo;
       clear(this.ctxLine);
-      this.ctxLine.hidden = !info || !info.files;
-      if (this.ctxLine.hidden) return;
-      const approx = info.tokens >= 1000 ? (info.tokens / 1000).toFixed(1).replace(/\.0$/, '').replace('.', CV.lang === 'pt-PT' ? ',' : '.') + 'k' : String(info.tokens);
+      const tokens = info && info.startTokens ? info.startTokens : 0;
+      this.ctxLine.hidden = !tokens;
+      if (!tokens) return;
+      const approx = '~' + (tokens >= 1000 ? (tokens / 1000).toFixed(1).replace(/\.0$/, '').replace('.', CV.lang === 'pt-PT' ? ',' : '.') + 'k' : String(tokens));
       this.ctxLine.append(
         el('span.fhint', CV.t.cxMeterHint),
-        el('button.cx-meter', { title: CV.t.cxButton, onclick: () => CV.contextDialog(this.app) }, icon('book'), CV.t.cxMeter(info.files, approx)));
+        el('button.cx-meter', { title: CV.t.cxButton, onclick: () => CV.contextDialog(this.app) }, icon('book'), CV.t.cxMeter(approx)));
     }
 
     // ---------- Context and usage ----------
@@ -535,7 +536,7 @@
       entries.forEach((e) => {
         if (e.sep) { menu.append(el('div.menu-sep')); return; }
         menu.append(el('button.menu-item' + (e.active ? '.active' : '') + (e.cls ? '.' + e.cls : ''), {
-          role: 'menuitemradio', 'aria-checked': String(!!e.active),
+          role: 'menuitemradio', 'aria-checked': String(!!e.active), disabled: !!e.disabled, title: e.disabled && e.hint ? e.hint : null,
           onclick: () => { this.closeMenu(); e.run(); },
         }, el('span.mode-dot'), el('span.menu-text', el('span.menu-label', e.label), e.hint ? el('span.menu-hint', e.hint) : null), e.active ? icon('check') : null));
       });
@@ -544,13 +545,13 @@
       menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
       menu.style.bottom = window.innerHeight - r.top + 6 + 'px';
       this._menu = menu;
-      const first = menu.querySelector('.menu-item.active') || menu.querySelector('.menu-item');
+      const first = menu.querySelector('.menu-item.active') || menu.querySelector('.menu-item:not(:disabled)');
       if (first) first.focus();
       setTimeout(() => {
         this._menuClose = (ev) => { if (!menu.contains(ev.target)) this.closeMenu(); };
         document.addEventListener('mousedown', this._menuClose);
         menu.addEventListener('keydown', (ev) => {
-          const items = [...menu.querySelectorAll('.menu-item')];
+          const items = [...menu.querySelectorAll('.menu-item:not(:disabled)')];
           const i = items.indexOf(document.activeElement);
           if (ev.key === 'Escape') { this.closeMenu(); anchor.focus(); }
           if (ev.key === 'ArrowDown') { ev.preventDefault(); items[(i + 1) % items.length].focus(); }

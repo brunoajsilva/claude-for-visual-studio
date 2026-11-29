@@ -1,99 +1,128 @@
 // Mock of the Context and skills host requests (see Services/ContextService.cs and SkillService.cs).
-// Scenarios: ?ctx=1 (populated), ?ctx=empty, ?ctx=problems (missing imports, heavy files), ?ctx=skills (opens the Skills tab).
+// Scenarios: ?ctx=1 (populated), ?ctx=empty, ?ctx=problems (missing files and imports, heavy file), ?ctx=nosolution, ?ctx=skills (opens the Skills tab).
 (function () {
   const params = new URLSearchParams(location.search);
   const scenario = params.get('ctx');
-  const tok = (bytes) => Math.ceil(bytes / 4);
   const HOME = 'C:\\Users\\bruno';
-  const f = (path, bytes, extra) => Object.assign({
-    path, name: path.split('\\').pop(), dir: path.slice(0, path.lastIndexOf('\\')), exists: true, bytes, tokens: tok(bytes), imports: 0, missingImports: 0,
-  }, extra || {});
 
   const empty = scenario === 'empty';
   const problems = scenario === 'problems';
-  const db = {
-    solution: empty ? [] : [
-      f('C:\\Work\\Shared\\team-rules.md', 6200, { imports: 2 }),
-      f('C:\\Work\\Shared\\workflows\\review.md', 3100),
-      ...(problems ? [f('C:\\Work\\Shared\\old-conventions.md', 0, { exists: false, tokens: 0 }), f('C:\\Work\\Shared\\architecture-notes.md', 38000)] : []),
-    ],
-    global: empty ? [] : [f('C:\\Work\\Shared\\personal-style.md', 1800), ...(problems ? [f('D:\\Docs\\gone.md', 0, { exists: false, tokens: 0, missingImports: 1 })] : [])],
-    rules: empty ? [] : [
-      f(HOME + '\\.claude\\rules\\testing.md', 2400, { enabled: true }),
-      f(HOME + '\\.claude\\rules\\csharp-style.md', 1500, { enabled: true }),
-      f(HOME + '\\.claude\\rules-disabled\\legacy-api.md', 5200, { enabled: false }),
-    ],
-    cli: [
-      f(HOME + '\\.claude\\CLAUDE.md', 3300, { kind: 'user', imports: 1 }),
-      f('C:\\src\\Contoso.Shop\\CLAUDE.md', 5400, { kind: 'project', imports: problems ? 3 : 1, missingImports: problems ? 1 : 0 }),
-      f('C:\\src\\Contoso.Shop\\CLAUDE.local.md', 600, { kind: 'local' }),
-    ],
-    sharedFile: HOME + '\\.claude\\rules\\claude-vs-shared.md',
-    skills: {
-      personal: empty ? [] : [
-        { name: 'code-review', description: 'Reviews a change for bugs, naming and test gaps before a commit.', path: HOME + '\\.claude\\skills\\code-review', enabled: true, hasScripts: false, source: 'personal' },
-        { name: 'ef-migrations', description: 'Creates and verifies Entity Framework Core migrations safely.', path: HOME + '\\.claude\\skills\\ef-migrations', enabled: true, hasScripts: true, source: 'personal' },
-        { name: 'release-notes', description: 'Drafts release notes from merged pull requests.', path: HOME + '\\.claude\\skills\\release-notes', enabled: false, hasScripts: false, source: 'personal' },
-      ],
-      project: empty ? [] : [
-        { name: 'contoso-conventions', description: 'Naming, layering and DI conventions used in Contoso.Shop.', path: 'C:\\src\\Contoso.Shop\\.claude\\skills\\contoso-conventions', enabled: true, hasScripts: false, source: 'project' },
-      ],
-      plugins: empty ? [] : [
-        { name: 'frontend-design', description: 'Guidance for distinctive UI work.', path: HOME + '\\.claude\\plugins\\cache\\design', enabled: true, hasScripts: false, source: 'plugin', plugin: 'design' },
-        { name: 'ux-copy', description: 'Writes and reviews microcopy.', path: HOME + '\\.claude\\plugins\\cache\\design', enabled: true, hasScripts: false, source: 'plugin', plugin: 'design' },
-      ],
-      hasProject: true,
-    },
-  };
+  const noSolution = scenario === 'nosolution';
+  const HEAVY = 5000;
+
+  // One flat list like the host builds it; `tokens` stands in for the resolved size of a file with its imports.
+  const item = (scope, kind, path, tokens, extra) => Object.assign({
+    scope, kind, path, name: path.split('\\').pop(), dir: path.slice(0, path.lastIndexOf('\\')), role: null,
+    exists: true, enabled: true, tokens, imports: [], appliesTo: null,
+  }, extra || {});
+  const imp = (path, exists) => ({ path, exists: exists !== false });
+  const SHARED = 'C:\\Work\\Shared\\';
+  let items = [];
+  if (!empty) {
+    items.push(item('global', 'cli', HOME + '\\.claude\\CLAUDE.md', 825, { role: 'user' }));
+    items.push(item('global', 'rule', HOME + '\\.claude\\rules\\testing.md', 600, { name: 'testing.md', appliesTo: ['**/*.cs'] }));
+    items.push(item('global', 'rule', HOME + '\\.claude\\rules\\csharp-style.md', 375, { name: 'csharp-style.md' }));
+    items.push(item('global', 'rule', HOME + '\\.claude\\rules-disabled\\legacy-api.md', 1300, { name: 'legacy-api.md', enabled: false }));
+    items.push(item('global', 'added', SHARED + 'personal-style.md', 450));
+    if (problems) items.push(item('global', 'added', 'D:\\Docs\\gone.md', 0, { exists: false }));
+    if (!noSolution) {
+      items.push(item('solution', 'cli', 'C:\\src\\Contoso.Shop\\CLAUDE.md', 1350, { role: 'project', imports: problems ? [imp(SHARED + 'workflows\\build.md'), imp(SHARED + 'old.md', false)] : [imp(SHARED + 'workflows\\build.md')] }));
+      items.push(item('solution', 'cli', 'C:\\src\\Contoso.Shop\\CLAUDE.local.md', 150, { role: 'local' }));
+      items.push(item('solution', 'added', SHARED + 'team-rules.md', 1550, { imports: [imp(SHARED + 'workflows\\build.md'), imp(SHARED + 'workflows\\review.md')] }));
+      items.push(item('solution', 'added', SHARED + 'workflows\\review.md', 775));
+      if (problems) {
+        items.push(item('solution', 'added', SHARED + 'architecture-notes.md', 9500));
+        items.push(item('solution', 'added', SHARED + 'old-conventions.md', 0, { exists: false }));
+      }
+    }
+  }
   let pickCount = 0;
+  const KINDS = { cli: 0, rule: 1, added: 2 };
+
+  function group(scope) {
+    const list = items.filter((i) => i.scope === scope).map((i) => Object.assign({ heavy: i.tokens > HEAVY }, i))
+      .sort((a, b) => KINDS[a.kind] - KINDS[b.kind] || (a.kind === 'cli' ? 0 : a.name.toLowerCase().localeCompare(b.name.toLowerCase())));
+    return { items: list, count: list.length, tokens: list.filter(counts).reduce((n, i) => n + i.tokens, 0) };
+  }
+  const loaded = (i) => i.exists && i.enabled;
+  const onDemand = (i) => !!(i.appliesTo && i.appliesTo.length);
+  const counts = (i) => loaded(i) && !onDemand(i);
 
   function ctxList() {
-    const all = [...db.solution, ...db.global, ...db.rules.filter((r) => r.enabled), ...db.cli.filter((c) => c.exists !== false)].filter((x) => x.exists);
-    const own = [...db.solution, ...db.global, ...db.rules.filter((r) => r.enabled)].filter((x) => x.exists);
+    const g = group('global'), s = group('solution');
+    const all = g.items.concat(s.items);
     return {
-      solution: db.solution, global: db.global, rules: db.rules, cli: db.cli, sharedFile: db.sharedFile,
-      totals: { files: own.length, tokens: own.reduce((n, x) => n + x.tokens, 0), all: all.length },
+      hasSolution: !noSolution, sharedFile: HOME + '\\.claude\\rules\\claude-vs-shared.md',
+      groups: { global: g, solution: s },
+      totals: {
+        startTokens: g.tokens + s.tokens, globalTokens: g.tokens, solutionTokens: s.tokens,
+        onDemandTokens: all.filter((i) => loaded(i) && onDemand(i)).reduce((n, i) => n + i.tokens, 0),
+        missingFiles: all.filter((i) => i.kind === 'added' && !i.exists).length,
+        missingImports: all.filter(loaded).reduce((n, i) => n + i.imports.filter((x) => !x.exists).length, 0),
+        heavyFiles: all.filter((i) => i.enabled && i.tokens > HEAVY).length,
+      },
     };
   }
+  const findItem = (scope, path) => items.findIndex((i) => i.scope === scope && i.kind === 'added' && i.path.toLowerCase() === String(path).toLowerCase());
+  const bytesOf = (p) => (/security/.test(p) ? 690 : 1030);
+  const addItem = (scope, path) => { if (findItem(scope, path) < 0) items.push(item(scope, 'added', path, bytesOf(path))); };
+
+  const db = {
+    skills: {
+      personal: empty ? [] : [
+        { name: 'code-review', description: 'Reviews a change for bugs, naming and test gaps before a commit.', path: HOME + '\\.claude\\skills\\code-review\\SKILL.md', enabled: true, hasScripts: false, source: 'personal' },
+        { name: 'ef-migrations', description: 'Creates and verifies Entity Framework Core migrations safely.', path: HOME + '\\.claude\\skills\\ef-migrations\\SKILL.md', enabled: true, hasScripts: true, source: 'personal' },
+        { name: 'release-notes', description: 'Drafts release notes from merged pull requests.', path: HOME + '\\.claude\\skills-disabled\\release-notes\\SKILL.md', enabled: false, hasScripts: false, source: 'personal' },
+      ],
+      project: empty || noSolution ? [] : [
+        { name: 'contoso-conventions', description: 'Naming, layering and DI conventions used in Contoso.Shop.', path: 'C:\\src\\Contoso.Shop\\.claude\\skills\\contoso-conventions\\SKILL.md', enabled: true, hasScripts: false, source: 'project' },
+      ],
+      plugins: empty ? [] : [
+        { name: 'frontend-design', description: 'Guidance for distinctive UI work.', path: HOME + '\\.claude\\plugins\\cache\\design\\skills\\frontend-design\\SKILL.md', enabled: true, hasScripts: false, source: 'plugin', plugin: 'design' },
+        { name: 'ux-copy', description: 'Writes and reviews microcopy.', path: HOME + '\\.claude\\plugins\\cache\\design\\skills\\ux-copy\\SKILL.md', enabled: true, hasScripts: false, source: 'plugin', plugin: 'design' },
+        { name: 'seo-audit', description: 'Runs a search engine optimisation audit.', path: HOME + '\\.claude\\plugins\\cache\\marketing\\skills\\seo-audit\\SKILL.md', enabled: true, hasScripts: false, source: 'plugin', plugin: 'marketing' },
+      ],
+      hasProject: !noSolution,
+    },
+  };
   const skillsList = () => JSON.parse(JSON.stringify(db.skills));
   const find = (list, path) => list.findIndex((x) => x.path.toLowerCase() === String(path).toLowerCase());
 
   const handlers = {
     contextList: () => ctxList(),
     contextPickFiles: () => {
-      const picks = [['C:\\Work\\Shared\\api-guidelines.md', 4100], ['C:\\Work\\Shared\\security-checklist.md', 2700]];
-      const p = picks[pickCount++ % picks.length];
-      return { paths: [p[0]] , bytes: p[1] };
+      const picks = ['C:\\Work\\Shared\\api-guidelines.md', 'C:\\Work\\Shared\\security-checklist.md'];
+      return { paths: [picks[pickCount++ % picks.length]] };
     },
-    contextAdd: (m) => {
-      const target = m.scope === 'global' ? db.global : db.solution;
-      (m.paths || []).forEach((p) => { if (find(target, p) < 0) target.push(f(p, p.includes('security') ? 2700 : 4100)); });
+    contextAdd: (m) => { (m.paths || []).forEach((p) => addItem(m.scope, p)); return ctxList(); },
+    contextRemove: (m) => { const i = findItem(m.scope, m.path); if (i >= 0) items.splice(i, 1); return ctxList(); },
+    contextSetEnabled: (m) => { const i = findItem(m.scope, m.path); if (i < 0) throw new Error('The file is not in the list: ' + m.path); items[i].enabled = !!m.enabled; return ctxList(); },
+    contextMove: (m) => {
+      const i = findItem(m.from, m.path);
+      if (i < 0) throw new Error('The file is not in the list: ' + m.path);
+      if (m.to === 'solution' && noSolution) throw new Error('Open a solution to use files that apply only to it.');
+      items[i].scope = m.to;
       return ctxList();
     },
-    contextRemove: (m) => {
-      const target = m.scope === 'global' ? db.global : db.solution;
-      const i = find(target, m.path);
-      if (i >= 0) target.splice(i, 1);
-      return ctxList();
-    },
+    revealFile: (m) => { console.log('[mock host] revealFile', m.path); return true; },
     contextSetRuleEnabled: (m) => {
-      const i = find(db.rules, m.path);
+      const i = items.findIndex((x) => x.kind === 'rule' && x.path.toLowerCase() === String(m.path).toLowerCase());
       if (i >= 0) {
-        const r = db.rules[i];
+        const r = items[i];
         r.enabled = !!m.enabled;
         r.path = HOME + (r.enabled ? '\\.claude\\rules\\' : '\\.claude\\rules-disabled\\') + r.name;
         r.dir = r.path.slice(0, r.path.lastIndexOf('\\'));
       }
       return ctxList();
     },
-    contextDeleteRule: (m) => { const i = find(db.rules, m.path); if (i >= 0) db.rules.splice(i, 1); return ctxList(); },
+    contextDeleteRule: (m) => { const i = items.findIndex((x) => x.kind === 'rule' && x.path.toLowerCase() === String(m.path).toLowerCase()); if (i >= 0) items.splice(i, 1); return ctxList(); },
     skillsList: () => skillsList(),
     skillsPickSource: () => ({ path: 'C:\\Downloads\\sql-tuning.zip', kind: 'zip' }),
     skillsInspect: (m) => {
       const name = /sql-tuning/.test(m.path) ? 'sql-tuning' : 'skill';
       return {
         name, description: 'Finds slow queries and proposes indexes for SQL Server.', origin: m.path, kind: 'zip',
-        files: ['SKILL.md', 'scripts/explain.ps1', 'references/indexes.md'], fileCount: 3, hasScripts: true, hasProject: true,
+        files: ['SKILL.md', 'scripts/explain.ps1', 'references/indexes.md'], fileCount: 3, hasScripts: true, hasProject: !noSolution,
         conflicts: { personal: db.skills.personal.some((s) => s.name === name), project: db.skills.project.some((s) => s.name === name) },
       };
     },

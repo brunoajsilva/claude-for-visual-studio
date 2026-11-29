@@ -143,6 +143,23 @@ namespace ClaudeForVisualStudio.Services
             };
         }
 
+        /// <summary>Opens Explorer with the file selected. A missing file is an error the page shows.</summary>
+        public static void RevealInExplorer(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                throw new ArgumentException("No file given.");
+            }
+
+            var full = Path.GetFullPath(path);
+            if (!File.Exists(full))
+            {
+                throw new FileNotFoundException("File not found: " + full);
+            }
+
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "/select,\"" + full + "\"") { UseShellExecute = true })?.Dispose();
+        }
+
         /// <summary>Opens an http(s) URL in the default browser. Other schemes are ignored.</summary>
         public static void OpenExternal(string url)
         {

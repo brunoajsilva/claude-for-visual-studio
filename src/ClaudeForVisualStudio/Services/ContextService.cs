@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using ClaudeForVisualStudio.Cli;
 using ClaudeForVisualStudio.Infrastructure;
@@ -54,45 +55,86 @@ namespace ClaudeForVisualStudio.Services
 
         // ---------- Listing ----------
 
+        /// <summary>Above this many tokens a file is flagged as heavy.</summary>
+        private const int HeavyTokens = 5000;
+
+        /// <summary>
+        /// What the Context panel shows: two groups (all projects, this solution) made of files the CLI loads by itself,
+        /// rules from ~/.claude/rules and files added through the extension. Only enabled files that exist and do not
+        /// depend on a path pattern count towards the tokens read at the start of a session.
+        /// </summary>
         public static JObject List(string solutionRoot)
         {
-            var solution = new JArray(ContextStore.GetFiles(solutionRoot).Select(Describe));
-            var global = new JArray(ReadSharedEntries().Select(Describe));
+            var hasSolution = !string.IsNullOrWhiteSpace(solutionRoot);
+            var global = new List<JObject>();
+            var solution = new List<JObject>();
 
-            var files = 0;
-            var tokens = 0;
-            foreach (var item in solution.Concat(global).OfType<JObject>())
+            AddCliFile(global, Path.Combine(ClaudeHome, "CLAUDE.md"), "user", "global");
+            global.AddRange(ListRules());
+            var sharedEntries = ReadSharedEntries().Select(p => new ContextEntry(p, true))
+                .Concat(ContextStore.GetGlobalDisabled().Select(p => new ContextEntry(p, false)));
+            global.AddRange(ListAdded(sharedEntries, "global"));
+
+            if (hasSolution)
             {
-                if ((bool)item["exists"])
-                {
-                    files++;
-                    tokens += (int)item["tokens"];
-                }
+                AddCliFile(solution, Path.Combine(solutionRoot, "CLAUDE.md"), "project", "solution");
+                AddCliFile(solution, Path.Combine(solutionRoot, ".claude", "CLAUDE.md"), "projectDir", "solution");
+                AddCliFile(solution, Path.Combine(solutionRoot, "CLAUDE.local.md"), "local", "solution");
+                solution.AddRange(ListAdded(ContextStore.GetEntries(solutionRoot), "solution"));
             }
+
+            var all = global.Concat(solution).ToList();
+            var globalTokens = StartTokens(global);
+            var solutionTokens = StartTokens(solution);
 
             return new JObject
             {
-                ["solution"] = solution,
-                ["global"] = global,
-                ["rules"] = ListRules(),
-                ["cli"] = ListFilesLoadedByCli(solutionRoot),
+                ["hasSolution"] = hasSolution,
                 ["sharedFile"] = SharedFile,
-                ["totals"] = new JObject { ["files"] = files, ["tokens"] = tokens },
+                ["groups"] = new JObject
+                {
+                    ["global"] = Group(global, globalTokens),
+                    ["solution"] = Group(solution, solutionTokens),
+                },
+                ["totals"] = new JObject
+                {
+                    ["startTokens"] = globalTokens + solutionTokens,
+                    ["globalTokens"] = globalTokens,
+                    ["solutionTokens"] = solutionTokens,
+                    ["onDemandTokens"] = all.Where(i => IsLoaded(i) && IsOnDemand(i)).Sum(i => (int)i["tokens"]),
+                    ["missingFiles"] = all.Count(i => (string)i["kind"] == "added" && !(bool)i["exists"]),
+                    ["missingImports"] = all.Where(IsLoaded).Sum(i => ((JArray)i["imports"]).Count(x => !(bool)x["exists"])),
+                    ["heavyFiles"] = all.Count(i => (bool)i["enabled"] && (bool)i["heavy"]),
+                },
             };
         }
 
-        private static JObject Describe(string path)
+        private static JObject Group(List<JObject> items, int tokens) =>
+            new JObject { ["items"] = new JArray(items), ["count"] = items.Count, ["tokens"] = tokens };
+
+        private static bool IsLoaded(JObject item) => (bool)item["exists"] && (bool)item["enabled"];
+
+        private static bool IsOnDemand(JObject item) => item["appliesTo"] != null && item["appliesTo"].Type != JTokenType.Null;
+
+        private static int StartTokens(IEnumerable<JObject> items) =>
+            items.Where(i => IsLoaded(i) && !IsOnDemand(i)).Sum(i => (int)i["tokens"]);
+
+        private static JObject Describe(string path, string kind, string scope, bool enabled, string role = null)
         {
             var item = new JObject
             {
                 ["path"] = path,
                 ["name"] = Path.GetFileName(path),
                 ["dir"] = Path.GetDirectoryName(path) ?? string.Empty,
+                ["kind"] = kind,
+                ["role"] = role == null ? (JToken)JValue.CreateNull() : new JValue(role),
+                ["scope"] = scope,
                 ["exists"] = false,
-                ["bytes"] = 0,
+                ["enabled"] = enabled,
                 ["tokens"] = 0,
-                ["imports"] = 0,
-                ["missingImports"] = 0,
+                ["heavy"] = false,
+                ["imports"] = new JArray(),
+                ["appliesTo"] = JValue.CreateNull(),
             };
 
             try
@@ -103,11 +145,20 @@ namespace ClaudeForVisualStudio.Services
                 }
 
                 var resolved = ImportResolver.Resolve(path);
+                var tokens = EstimateTokens(resolved.Text);
                 item["exists"] = true;
-                item["bytes"] = new FileInfo(path).Length;
-                item["tokens"] = EstimateTokens(resolved.Text);
-                item["imports"] = resolved.Imported.Count;
-                item["missingImports"] = resolved.Missing.Count;
+                item["tokens"] = tokens;
+                item["heavy"] = tokens > HeavyTokens;
+                var imports = (JArray)item["imports"];
+                foreach (var imported in resolved.Imported)
+                {
+                    imports.Add(new JObject { ["path"] = imported, ["exists"] = true });
+                }
+
+                foreach (var missing in resolved.Missing)
+                {
+                    imports.Add(new JObject { ["path"] = missing, ["exists"] = false });
+                }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
             {
@@ -120,12 +171,39 @@ namespace ClaudeForVisualStudio.Services
         /// <summary>A rough token count (about four characters per token), good enough to show the weight of a file.</summary>
         private static int EstimateTokens(string text) => (text.Length + 3) / 4;
 
-        private static JArray ListRules()
+        /// <summary>Files Claude Code loads by itself; shown without a switch so the user sees the whole picture.</summary>
+        private static void AddCliFile(List<JObject> items, string path, string role, string scope)
+        {
+            if (File.Exists(path))
+            {
+                items.Add(Describe(path, "cli", scope, true, role));
+            }
+        }
+
+        private static List<JObject> ListAdded(IEnumerable<ContextEntry> entries, string scope)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var items = new List<JObject>();
+            foreach (var entry in entries)
+            {
+                if (seen.Add(entry.Path))
+                {
+                    items.Add(Describe(entry.Path, "added", scope, entry.Enabled));
+                }
+            }
+
+            return items
+                .OrderBy(i => (string)i["name"], StringComparer.OrdinalIgnoreCase)
+                .ThenBy(i => (string)i["path"], StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private static List<JObject> ListRules()
         {
             var rules = new List<JObject>();
             AddRules(rules, RulesFolder, enabled: true);
             AddRules(rules, DisabledRulesFolder, enabled: false);
-            return new JArray(rules.OrderBy(r => (string)r["name"], StringComparer.OrdinalIgnoreCase));
+            return rules.OrderBy(r => (string)r["name"], StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         private static void AddRules(List<JObject> rules, string folder, bool enabled)
@@ -149,60 +227,182 @@ namespace ClaudeForVisualStudio.Services
             {
                 if (enabled && string.Equals(file, SharedFile, StringComparison.OrdinalIgnoreCase))
                 {
-                    continue; // the managed file is shown as the Global section
+                    continue; // the managed file is shown through the files added for all projects
                 }
 
-                var item = Describe(file);
+                var item = Describe(file, "rule", "global", enabled);
                 item["name"] = PathUtilities.ToDisplay(file.Substring(folder.TrimEnd('\\').Length + 1));
-                item["enabled"] = enabled;
+                var patterns = ReadRulePaths(file);
+                if (patterns != null)
+                {
+                    item["appliesTo"] = patterns;
+                }
+
                 rules.Add(item);
             }
         }
 
-        /// <summary>Files Claude Code loads by itself; shown read-only so the user sees the whole picture.</summary>
-        private static JArray ListFilesLoadedByCli(string solutionRoot)
+        /// <summary>The <c>paths:</c> patterns of a rule's front matter (inline list, block list or one value); null when it has none.</summary>
+        private static JArray ReadRulePaths(string file)
         {
-            var list = new JArray();
-            void AddIfExists(string path, string kind)
+            string text;
+            try
             {
-                if (File.Exists(path))
+                text = File.ReadAllText(file);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return null;
+            }
+
+            var match = Regex.Match(text, @"\A﻿?---[ \t]*\r?\n(.*?)\r?\n---", RegexOptions.Singleline);
+            if (!match.Success)
+            {
+                return null;
+            }
+
+            var lines = match.Groups[1].Value.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+            var patterns = new List<string>();
+            for (var i = 0; i < lines.Count; i++)
+            {
+                var header = Regex.Match(lines[i], @"^paths[ \t]*:[ \t]*(.*)$");
+                if (!header.Success)
                 {
-                    list.Add(new JObject { ["path"] = path, ["name"] = Path.GetFileName(path), ["kind"] = kind });
+                    continue;
                 }
-            }
 
-            AddIfExists(Path.Combine(ClaudeHome, "CLAUDE.md"), "user");
-            if (string.IsNullOrWhiteSpace(solutionRoot))
-            {
-                return list;
-            }
-
-            var projectFile = Path.Combine(solutionRoot, "CLAUDE.md");
-            AddIfExists(projectFile, "project");
-            AddIfExists(Path.Combine(solutionRoot, ".claude", "CLAUDE.md"), "project");
-            AddIfExists(Path.Combine(solutionRoot, "CLAUDE.local.md"), "local");
-
-            if (File.Exists(projectFile))
-            {
-                try
+                var rest = header.Groups[1].Value.Trim();
+                if (rest.Length == 0)
                 {
-                    foreach (var imported in ImportResolver.Resolve(projectFile).Imported)
+                    for (var j = i + 1; j < lines.Count; j++)
                     {
-                        AddIfExists(imported, "import");
+                        var entry = Regex.Match(lines[j], @"^[ \t]*-[ \t]+(.+)$");
+                        if (!entry.Success)
+                        {
+                            break;
+                        }
+
+                        patterns.Add(Unquote(entry.Groups[1].Value));
                     }
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                else if (rest[0] == '[' && rest[rest.Length - 1] == ']')
                 {
-                    // An unreadable CLAUDE.md simply shows without its imports.
+                    patterns.AddRange(SplitOutsideBraces(rest.Substring(1, rest.Length - 2)).Select(Unquote));
                 }
+                else
+                {
+                    patterns.Add(Unquote(rest));
+                }
+
+                break;
             }
 
-            return list;
+            patterns = patterns.Where(p => p.Length > 0).ToList();
+            return patterns.Count == 0 ? null : new JArray(patterns);
         }
 
-        // ---------- Files per solution and global ----------
+        /// <summary>Splits on commas that are not inside {braces} or quotes, so "**/*.{ts,tsx}" stays one pattern.</summary>
+        private static IEnumerable<string> SplitOutsideBraces(string text)
+        {
+            var current = new StringBuilder();
+            var depth = 0;
+            var quote = '\0';
+            foreach (var c in text)
+            {
+                if (quote != '\0')
+                {
+                    if (c == quote)
+                    {
+                        quote = '\0';
+                    }
+                }
+                else if (c == '"' || c == '\'')
+                {
+                    quote = c;
+                }
+                else if (c == '{')
+                {
+                    depth++;
+                }
+                else if (c == '}' && depth > 0)
+                {
+                    depth--;
+                }
+                else if (c == ',' && depth == 0)
+                {
+                    yield return current.ToString();
+                    current.Clear();
+                    continue;
+                }
+
+                current.Append(c);
+            }
+
+            yield return current.ToString();
+        }
+
+        private static string Unquote(string value)
+        {
+            value = value.Trim();
+            if (value.Length >= 2 && ((value[0] == '"' && value[value.Length - 1] == '"') || (value[0] == '\'' && value[value.Length - 1] == '\'')))
+            {
+                value = value.Substring(1, value.Length - 2);
+            }
+
+            return value.Trim();
+        }
+
+        // ---------- Files per solution and for all projects ----------
 
         public static JObject Add(string scope, IList<string> paths, string solutionRoot)
+        {
+            AddCore(scope, paths, solutionRoot);
+            return List(solutionRoot);
+        }
+
+        public static JObject Remove(string scope, string path, string solutionRoot)
+        {
+            RemoveCore(scope, path, solutionRoot);
+            return List(solutionRoot);
+        }
+
+        /// <summary>Switches a file added through the panel on or off. A file that is off stays in the list but is not loaded.</summary>
+        public static JObject SetEnabled(string scope, string path, bool enabled, string solutionRoot)
+        {
+            SetEnabledCore(scope, path, enabled, solutionRoot);
+            return List(solutionRoot);
+        }
+
+        /// <summary>Moves an added file from one scope to the other, keeping its switch.</summary>
+        public static JObject Move(string path, string from, string to, string solutionRoot)
+        {
+            if (string.Equals(from, to, StringComparison.Ordinal))
+            {
+                throw new ArgumentException("The file is already in " + to + ".");
+            }
+
+            var enabled = IsEnabled(from, path, solutionRoot);
+            AddCore(to, new[] { path }, solutionRoot); // may refuse (network path, missing file): nothing has changed yet
+            RemoveCore(from, path, solutionRoot);
+            if (!enabled)
+            {
+                SetEnabledCore(to, path, false, solutionRoot);
+            }
+
+            return List(solutionRoot);
+        }
+
+        private static void RequireSolution(string solutionRoot)
+        {
+            if (string.IsNullOrWhiteSpace(solutionRoot))
+            {
+                throw new InvalidOperationException("Open a solution to use files that apply only to it.");
+            }
+        }
+
+        private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+        private static void AddCore(string scope, IEnumerable<string> paths, string solutionRoot)
         {
             var full = new List<string>();
             foreach (var path in paths.Where(p => !string.IsNullOrWhiteSpace(p)))
@@ -226,9 +426,10 @@ namespace ClaudeForVisualStudio.Services
                 }
 
                 var entries = ReadSharedEntries();
+                var disabled = ContextStore.GetGlobalDisabled();
                 foreach (var path in full)
                 {
-                    if (!entries.Contains(path, StringComparer.OrdinalIgnoreCase))
+                    if (!entries.Any(e => SamePath(e, path)) && !disabled.Any(d => SamePath(d, path)))
                     {
                         entries.Add(path);
                     }
@@ -238,45 +439,116 @@ namespace ClaudeForVisualStudio.Services
             }
             else if (scope == "solution")
             {
-                var files = ContextStore.GetFiles(solutionRoot);
+                RequireSolution(solutionRoot);
+                var files = ContextStore.GetEntries(solutionRoot);
                 foreach (var path in full)
                 {
-                    if (!files.Contains(path, StringComparer.OrdinalIgnoreCase))
+                    if (!files.Any(f => SamePath(f.Path, path)))
                     {
-                        files.Add(path);
+                        files.Add(new ContextEntry(path, true));
                     }
                 }
 
-                ContextStore.SetFiles(solutionRoot, files);
+                ContextStore.SetEntries(solutionRoot, files);
             }
             else
             {
                 throw new ArgumentException("Unknown scope: " + scope);
             }
-
-            return List(solutionRoot);
         }
 
-        public static JObject Remove(string scope, string path, string solutionRoot)
+        private static void RemoveCore(string scope, string path, string solutionRoot)
         {
             if (scope == "global")
             {
                 var entries = ReadSharedEntries();
-                entries.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
-                WriteSharedEntries(entries);
+                if (entries.RemoveAll(p => SamePath(p, path)) > 0)
+                {
+                    WriteSharedEntries(entries);
+                }
+
+                var disabled = ContextStore.GetGlobalDisabled();
+                if (disabled.RemoveAll(p => SamePath(p, path)) > 0)
+                {
+                    ContextStore.SetGlobalDisabled(disabled);
+                }
             }
             else if (scope == "solution")
             {
-                var files = ContextStore.GetFiles(solutionRoot);
-                files.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
-                ContextStore.SetFiles(solutionRoot, files);
+                RequireSolution(solutionRoot);
+                var files = ContextStore.GetEntries(solutionRoot);
+                files.RemoveAll(f => SamePath(f.Path, path));
+                ContextStore.SetEntries(solutionRoot, files);
+            }
+            else
+            {
+                throw new ArgumentException("Unknown scope: " + scope);
+            }
+        }
+
+        private static bool IsEnabled(string scope, string path, string solutionRoot)
+        {
+            if (scope == "global")
+            {
+                if (ReadSharedEntries().Any(p => SamePath(p, path)))
+                {
+                    return true;
+                }
+
+                if (ContextStore.GetGlobalDisabled().Any(p => SamePath(p, path)))
+                {
+                    return false;
+                }
+            }
+            else if (scope == "solution")
+            {
+                RequireSolution(solutionRoot);
+                var entry = ContextStore.GetEntries(solutionRoot).FirstOrDefault(f => SamePath(f.Path, path));
+                if (entry != null)
+                {
+                    return entry.Enabled;
+                }
             }
             else
             {
                 throw new ArgumentException("Unknown scope: " + scope);
             }
 
-            return List(solutionRoot);
+            throw new ArgumentException("The file is not in the list: " + path);
+        }
+
+        private static void SetEnabledCore(string scope, string path, bool enabled, string solutionRoot)
+        {
+            if (IsEnabled(scope, path, solutionRoot) == enabled)
+            {
+                return;
+            }
+
+            if (scope == "global")
+            {
+                // The shared file is written first: if that fails, the stored state still matches what the CLI reads.
+                var entries = ReadSharedEntries();
+                var disabled = ContextStore.GetGlobalDisabled();
+                if (enabled)
+                {
+                    entries.Add(path);
+                    disabled.RemoveAll(p => SamePath(p, path));
+                }
+                else
+                {
+                    entries.RemoveAll(p => SamePath(p, path));
+                    disabled.Add(path);
+                }
+
+                WriteSharedEntries(entries);
+                ContextStore.SetGlobalDisabled(disabled);
+            }
+            else
+            {
+                var files = ContextStore.GetEntries(solutionRoot);
+                files.First(f => SamePath(f.Path, path)).Enabled = enabled;
+                ContextStore.SetEntries(solutionRoot, files);
+            }
         }
 
         private static List<string> ReadSharedEntries()
@@ -428,7 +700,7 @@ namespace ClaudeForVisualStudio.Services
             var launch = new ContextLaunch();
             try
             {
-                var files = ContextStore.GetFiles(solutionRoot);
+                var files = ContextStore.GetEntries(solutionRoot).Where(e => e.Enabled).Select(e => e.Path).ToList();
                 if (files.Count == 0)
                 {
                     return launch;

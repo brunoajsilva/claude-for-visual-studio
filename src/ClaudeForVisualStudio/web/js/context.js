@@ -1,10 +1,8 @@
-// Context and skills panel: extra instruction files for this solution or for every project, the rules in
-// ~/.claude/rules, and skills. Files and skills are listed, added and removed by the host (Services/ContextService.cs,
-// Services/SkillService.cs); this module is only the dialog.
+// Context and skills panel: the instruction files Claude reads at the start of a session (CLAUDE.md files, rules in
+// ~/.claude/rules and files added from this panel) grouped by scope, plus the skills. Files and skills are listed,
+// switched and removed by the host (Services/ContextService.cs, Services/SkillService.cs); this module is only the dialog.
 (function () {
   const { el, icon, clear } = CV.util;
-
-  const HEAVY_TOKENS = 10000; // above this the panel warns that the extra context is costly
 
   const formatTokens = (n) => {
     const text = n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n);
@@ -21,29 +19,30 @@
     const two = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
   };
+  const KIND_ICON = { cli: 'lock', rule: 'plan', added: 'file' };
 
   CV.contextDialog = function (app, startTab) {
     if (document.querySelector('.cxdlg')) return;
     const t = CV.t;
-    const state = { tab: startTab === 'skills' ? 'skills' : 'context', ctx: null, skl: null };
+    const state = { tab: startTab === 'skills' ? 'skills' : 'context', ctx: null, skl: null, changes: 0, query: '', openPlugins: new Set() };
 
     const overlay = el('div.overlay', { onclick: (e) => { if (e.target === overlay) close(); } });
     const panel = el('div.cxdlg', { role: 'dialog', 'aria-label': t.cxTitle, tabindex: '-1' });
     const tabButtons = {};
+    const tabBadges = {};
     const tabs = el('div.cx-tabs', { role: 'tablist' });
     for (const [id, label] of [['context', t.cxTabContext], ['skills', t.cxTabSkills]]) {
-      tabButtons[id] = el('button.cx-tab', { role: 'tab', onclick: () => setTab(id) }, label);
+      tabBadges[id] = el('span.cx-badge', { hidden: true });
+      tabButtons[id] = el('button.cx-tab', { role: 'tab', onclick: () => setTab(id) }, label, tabBadges[id]);
       tabs.append(tabButtons[id]);
     }
-    const restartBtn = el('button.btn.btn-small.btn-primary', { onclick: () => restart() }, t.cxRestart);
-    const banner = el('div.cx-banner', { role: 'status', hidden: true }, icon('history'), el('span', t.cxNextSession), restartBtn);
     const errorBox = el('div.notice.notice-error.cx-error', { role: 'alert', hidden: true });
     const body = el('div.cx-body');
     const foot = el('footer.cx-foot');
     const toast = el('div.cx-toast', { role: 'status', hidden: true });
     panel.append(
       el('header.history-head', el('h2', t.cxTitle), el('button.icon-btn', { title: t.close, 'aria-label': t.close, onclick: () => close() }, icon('close'))),
-      tabs, banner, errorBox, body, foot, toast);
+      tabs, errorBox, body, foot, toast);
     overlay.append(panel);
     document.body.append(overlay);
     overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
@@ -68,13 +67,13 @@
         return { ok: false };
       }
     }
-    function markChanged() { banner.hidden = false; }
-    async function changeContext(type, payload) {
+    // `counted: false` is for calls that undo an earlier change, so the footer does not count them twice.
+    async function changeContext(type, payload, counted = true) {
       const r = await call(type, payload);
       if (!r.ok) return false;
       state.ctx = r.res;
+      if (counted) state.changes++;
       app.setContextInfo(r.res.totals);
-      markChanged();
       render();
       return true;
     }
@@ -82,7 +81,7 @@
       const r = await call(type, payload);
       if (!r.ok) return false;
       state.skl = r.res;
-      markChanged();
+      state.changes++;
       render();
       return true;
     }
@@ -97,9 +96,9 @@
       render();
     }
     function openFile(path) { CV.host.request('openFile', { path }).catch(fail); }
+    function revealFile(path) { CV.host.request('revealFile', { path }).catch(fail); }
 
     async function restart() {
-      restartBtn.disabled = true;
       close();
       await app.restartCurrentSession();
     }
@@ -107,7 +106,7 @@
     function setTab(tab) {
       state.tab = tab;
       clearError();
-      if (tab === 'skills' && !state.skl) loadSkills(); else render();
+      render();
     }
 
     // ---------- Small building blocks ----------
@@ -124,26 +123,38 @@
       }
     }
 
-    function section(title, hint, ...children) {
-      return el('section.cx-sec', el('h3', title), hint ? el('p.cx-hint', hint) : null, ...children);
+    function emptyBox(text) {
+      return el('div.cx-empty', el('p', text));
     }
 
-    function emptyBox(text, button) {
-      return el('div.cx-empty', el('p', text), button || null);
+    function switchBtn(name, enabled, onclick) {
+      return el('button.cx-switch' + (enabled ? '.on' : ''), {
+        role: 'switch', 'aria-checked': String(enabled), 'aria-label': t.cxToggle(name), title: t.cxToggle(name), onclick,
+      }, el('i'));
+    }
+
+    function groupHead(title, sub, count) {
+      return el('div.cx-grp-h', el('span.cx-grp-t', title), el('span.cx-grp-s', sub || ''), count ? el('span.cx-grp-n', count) : null);
+    }
+
+    function openOverlay(content, onEscape) {
+      const ov = el('div.overlay.cx-layer', { onmousedown: (e) => { if (e.target === ov) onEscape(); } });
+      ov.append(content);
+      ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); onEscape(); } });
+      document.body.append(ov);
+      return ov;
     }
 
     function confirmDialog({ title, text, warn, note, confirm, danger }) {
       return new Promise((resolve) => {
-        const ov = el('div.overlay.cx-sub', { onmousedown: (e) => { if (e.target === ov) done(false); } });
+        let ov;
         const done = (value) => { ov.remove(); resolve(value); };
         const cancel = el('button.btn', { onclick: () => done(false) }, t.cancel);
         const ok = el('button.btn' + (danger ? '.btn-danger' : '.btn-primary'), { onclick: () => done(true) }, confirm);
-        ov.append(el('div.cxdlg.cx-small', { role: 'alertdialog', 'aria-label': title },
+        ov = openOverlay(el('div.cxdlg.cx-small', { role: 'alertdialog', 'aria-label': title },
           el('header.history-head', el('h2', title)),
           el('div.cx-sub-body', el('p.cx-big', text), warn ? el('p.cx-hint', warn) : null, note ? el('p.cx-hint.mono', note) : null),
-          el('footer.cx-foot', el('span.spacer'), cancel, ok)));
-        ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } });
-        document.body.append(ov);
+          el('footer.cx-foot', el('span.spacer'), cancel, ok)), () => done(false));
         cancel.focus();
       });
     }
@@ -162,45 +173,21 @@
       if (r.ok && r.res && r.res.paths && r.res.paths.length) await changeContext('contextAdd', { scope, paths: r.res.paths });
     }
 
-    async function locate(item, scope) {
+    async function locate(item) {
       const r = await call('contextPickFiles', { title: t.cxPickTitle }, 600000);
       if (!r.ok || !r.res || !r.res.paths || !r.res.paths.length) return;
-      if (await changeContext('contextRemove', { scope, path: item.path })) await changeContext('contextAdd', { scope, paths: r.res.paths });
+      if (await changeContext('contextRemove', { scope: item.scope, path: item.path })) await changeContext('contextAdd', { scope: item.scope, paths: r.res.paths });
     }
 
-    async function removeFile(item, scope) {
-      if (await changeContext('contextRemove', { scope, path: item.path }) && item.exists) {
-        showUndo(t.cxRemoved(item.name), () => changeContext('contextAdd', { scope, paths: [item.path] }));
+    async function removeFile(item) {
+      if (await changeContext('contextRemove', { scope: item.scope, path: item.path }) && item.exists) {
+        showUndo(t.cxRemoved(item.name), async () => {
+          if (!await changeContext('contextAdd', { scope: item.scope, paths: [item.path] }, false)) return;
+          if (!item.enabled) await changeContext('contextSetEnabled', { scope: item.scope, path: item.path, enabled: false }, false);
+          state.changes = Math.max(0, state.changes - 1);
+          renderFoot();
+        });
       }
-    }
-
-    function fileRow(item, scope) {
-      const actions = el('div.cx-actions');
-      if (item.exists) {
-        actions.append(iconBtn('external', t.cxOpen, () => openFile(item.path)));
-      } else {
-        actions.append(el('button.btn.btn-small', { onclick: () => locate(item, scope) }, t.cxLocate));
-      }
-      actions.append(item.exists
-        ? iconBtn('close', t.cxRemove, () => removeFile(item, scope))
-        : el('button.btn.btn-small', { onclick: () => removeFile(item, scope) }, t.cxRemove));
-      const importChip = item.imports || item.missingImports
-        ? el('span.chip' + (item.missingImports ? '.chip-wait' : ''), t.cxImports(item.imports, item.missingImports))
-        : null;
-      return el('div.cx-row' + (item.exists ? '' : '.missing') + (item.missingImports ? '.warn' : ''),
-        el('span.cx-ic', icon(item.exists ? 'file' : 'warn')),
-        el('div.cx-main',
-          el('div.cx-top', el('span.cx-name', item.name), importChip),
-          el('div.cx-sub', item.exists ? shortDir(item.dir) : `${t.cxMissing} · ${shortDir(item.dir)}`)),
-        item.exists ? el('span.cx-tok', approx(item.tokens)) : null,
-        actions);
-    }
-
-    function fileSection(title, hint, items, scope) {
-      const add = el('button.btn.btn-small', { onclick: () => addFiles(scope) }, icon('plus'), t.cxAdd);
-      return section(title, hint,
-        items.length ? el('div.cx-list', ...items.map((i) => fileRow(i, scope))) : null,
-        items.length ? el('div.cx-add', add) : emptyBox(t.cxEmpty, add));
     }
 
     async function deleteRule(item) {
@@ -208,46 +195,129 @@
       if (ok) await changeContext('contextDeleteRule', { path: item.path });
     }
 
-    function ruleRow(item) {
-      const toggle = el('button.cx-switch' + (item.enabled ? '.on' : ''), {
-        role: 'switch', 'aria-checked': String(item.enabled), 'aria-label': t.cxToggle(item.name), title: t.cxToggle(item.name),
-        onclick: () => changeContext('contextSetRuleEnabled', { path: item.path, enabled: !item.enabled }),
-      }, el('i'));
-      const more = iconBtn('more', t.cxMore, (e) => openMenu(e.currentTarget, [
-        { label: t.cxOpen, run: () => openFile(item.path) },
-        { sep: true },
-        { label: t.cxDelete, cls: 'action', run: () => deleteRule(item) },
-      ]));
-      return el('div.cx-row' + (item.enabled ? '' : '.off'),
-        el('span.cx-ic', icon('file')),
-        el('div.cx-main', el('div.cx-top', el('span.cx-name', item.name)), el('div.cx-sub', el('span.cx-state' + (item.enabled ? '.ok' : ''), item.enabled ? t.cxActive : t.cxOff))),
-        el('div.cx-actions', toggle, more));
+    function importsDialog(item) {
+      let ov;
+      const done = () => ov.remove();
+      const close = el('button.btn.btn-primary', { onclick: done }, t.close);
+      ov = openOverlay(el('div.cxdlg.cx-small', { role: 'dialog', 'aria-label': t.cxImportsTitle(item.name) },
+        el('header.history-head', el('h2', t.cxImportsTitle(item.name))),
+        el('div.cx-sub-body', el('div.cx-files', ...item.imports.map((i) =>
+          el('div.cx-file' + (i.exists ? '' : '.cx-bad'), icon(i.exists ? 'file' : 'warn'), el('span.mono.cx-break', i.path))))),
+        el('footer.cx-foot', el('span.spacer'), close)), done);
+      close.focus();
     }
 
-    function cliRow(item) {
-      const kind = item.kind === 'import' ? t.cxCliKind.import('CLAUDE.md') : t.cxCliKind[item.kind] || '';
-      return el('div.cx-row.ro',
-        el('span.cx-ic', icon('lock')),
-        el('div.cx-main', el('div.cx-top', el('span.cx-name', item.kind === 'project' || item.kind === 'user' ? displayName(item) : item.name)), el('div.cx-sub', kind)),
-        el('div.cx-actions', el('button.cx-link', { onclick: () => openFile(item.path) }, t.cxOpen)));
+    function itemMenu(item) {
+      const entries = [];
+      if (item.exists) entries.push({ label: t.cxOpenEditor, cls: 'action', run: () => openFile(item.path) });
+      if (item.exists) entries.push({ label: t.cxReveal, cls: 'action', run: () => revealFile(item.path) });
+      if (item.imports && item.imports.length) entries.push({ label: t.cxShowImports(item.imports.length), cls: 'action', run: () => importsDialog(item) });
+      if (item.kind === 'added') {
+        const toGlobal = item.scope === 'solution';
+        const canMove = toGlobal || (state.ctx && state.ctx.hasSolution);
+        entries.push({ label: toGlobal ? t.cxMoveToGlobal : t.cxMoveToSolution, cls: 'action', disabled: !canMove, hint: canMove ? null : t.cxNeedSolution,
+          run: () => changeContext('contextMove', { path: item.path, from: item.scope, to: toGlobal ? 'global' : 'solution' }) });
+        entries.push({ sep: true }, { label: t.cxRemoveFromList, cls: 'action', run: () => removeFile(item) });
+      } else if (item.kind === 'rule') {
+        if (entries.length) entries.push({ sep: true });
+        entries.push({ label: t.cxDelete, cls: 'action', run: () => deleteRule(item) });
+      }
+      return entries;
     }
-    function displayName(item) {
-      if (item.kind === 'user') return '~/.claude/' + item.name;
-      if (item.kind === 'project') return item.name + ' (' + (CV.lang === 'pt-PT' ? 'projeto' : 'project') + ')';
-      return item.name;
+
+    function itemSecondary(item) {
+      if (!item.exists) return t.cxNotFoundIn(shortDir(item.dir));
+      if (item.kind === 'cli') return t.cxRole[item.role] || shortDir(item.dir);
+      if (item.kind === 'rule') {
+        if (!item.enabled) return t.cxRuleOffSub;
+        return item.appliesTo && item.appliesTo.length ? t.cxRuleWhen(item.appliesTo.join(', ')) : t.cxRuleAlways;
+      }
+      return shortDir(item.dir);
+    }
+
+    function itemRow(item) {
+      const missingImports = (item.imports || []).filter((i) => !i.exists).length;
+      const onDemand = item.kind === 'rule' && item.appliesTo && item.appliesTo.length;
+      const problem = !item.exists || (item.enabled && (item.heavy || missingImports));
+      const kindKey = item.kind === 'cli' ? 'cxKindCli' : item.kind === 'rule' ? 'cxKindRule' : 'cxKindAdded';
+      const nameLine = el('div.cx-top',
+        el('span.cx-kind.k-' + item.kind, t[kindKey]),
+        el('span.cx-name', { title: item.path }, item.name),
+        item.exists && item.enabled && item.heavy ? el('span.cx-pill', t.cxHeavyPill) : null);
+      const importsInfo = item.imports && item.imports.length && item.exists
+        ? el('span.cx-imp' + (missingImports ? '.bad' : ''), ' · ' + t.cxImportsText(item.imports.length, missingImports)) : null;
+      const actions = el('div.cx-actions');
+      const more = iconBtn('more', t.cxMore, (e) => openMenu(e.currentTarget, itemMenu(item)));
+      if (!item.exists && item.kind === 'added') {
+        actions.append(el('button.btn.btn-small', { onclick: () => locate(item) }, t.cxLocate), el('button.btn.btn-small', { onclick: () => removeFile(item) }, t.cxRemove));
+      } else if (!item.exists || item.kind === 'cli') {
+        actions.append(el('span.cx-sw-ph'), more); // CLI files have no switch; an unreadable CLI file or rule keeps its menu
+      } else {
+        // Rules are switched by moving them to rules-disabled; added files by the extension's own list.
+        const toggle = item.kind === 'rule'
+          ? () => changeContext('contextSetRuleEnabled', { path: item.path, enabled: !item.enabled })
+          : () => changeContext('contextSetEnabled', { scope: item.scope, path: item.path, enabled: !item.enabled });
+        actions.append(switchBtn(item.name, item.enabled, toggle), more);
+      }
+      return el('div.cx-row' + (item.exists ? '' : '.missing') + (item.enabled ? '' : '.off') + (problem ? '.cx-problem' : ''),
+        el('span.cx-ic', icon(item.exists ? KIND_ICON[item.kind] || 'file' : 'warn')),
+        el('div.cx-main', nameLine, el('div.cx-sub', itemSecondary(item), importsInfo)),
+        item.exists ? el('span.cx-tok' + (onDemand ? '.ondemand' : ''), { title: onDemand ? t.cxRuleOnDemandTip : null }, approx(item.tokens)) : null,
+        actions);
+    }
+
+    function summaryCard(d) {
+      const tot = d.totals;
+      const start = tot.startTokens;
+      const gShare = start ? Math.round((tot.globalTokens / start) * 100) : 0;
+      const bar = el('div.cx-bar', { 'aria-hidden': 'true' },
+        el('i.g', { style: `width:${gShare}%` }), el('i.s', { style: `width:${start ? 100 - gShare : 0}%` }));
+      const problems = [];
+      if (tot.missingFiles) problems.push(t.cxProblemsMissing(tot.missingFiles));
+      if (tot.missingImports) problems.push(t.cxProblemsImports(tot.missingImports));
+      if (tot.heavyFiles) problems.push(t.cxProblemsHeavy(tot.heavyFiles));
+      return el('section.cx-sum',
+        el('div.cx-sum-top', el('span.cx-sum-n', approx(start)), el('span.cx-sum-u', t.cxTokensUnit), el('span.cx-sum-l', { title: t.cxSummaryTip }, t.cxSummary)),
+        bar,
+        el('div.cx-legend', el('span.g', t.cxLegendGlobal(approx(tot.globalTokens))), el('span.s', t.cxLegendSolution(approx(tot.solutionTokens)))),
+        tot.onDemandTokens ? el('div.cx-ondemand', t.cxOnDemand(approx(tot.onDemandTokens))) : null,
+        problems.length
+          ? el('div.cx-problems', icon('warn'), el('span', problems.join(' · ')), el('button.cx-link', { onclick: showProblems }, t.cxShowProblems))
+          : null);
+    }
+
+    function showProblems() {
+      const row = body.querySelector('.cx-problem');
+      if (!row) return;
+      row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      row.classList.add('flash');
+      setTimeout(() => row.classList.remove('flash'), 1600);
     }
 
     function renderContext() {
       const d = state.ctx;
       if (!d) { body.append(el('div.cx-loading', t.cxLoading)); return; }
-      if (d.totals.tokens > HEAVY_TOKENS) {
-        body.append(el('div.notice.notice-warn.cx-heavy', icon('warn'), el('span', t.cxHeavy(formatTokens(d.totals.tokens)))));
-      }
+      const addBtn = el('button.btn.btn-small.cx-add-btn', {
+        onclick: (e) => openMenu(e.currentTarget, [
+          { label: t.cxAddToSolution, cls: 'action', disabled: !d.hasSolution, hint: d.hasSolution ? null : t.cxNeedSolution, run: () => addFiles('solution') },
+          { label: t.cxAddToGlobal, cls: 'action', run: () => addFiles('global') },
+        ]),
+      }, icon('plus'), t.cxAddFiles, icon('chevron'));
+      const legend = el('span.cx-kinds', t.cxLabels, ' ',
+        el('span.cx-kind.k-cli', t.cxKindCli), el('span.cx-kind.k-rule', t.cxKindRule), el('span.cx-kind.k-added', t.cxKindAdded));
+      const groupBlock = (key, title, sub) => {
+        const g = d.groups[key];
+        const kids = [groupHead(title, sub, g.count ? `${g.count} · ${approx(g.tokens)}` : '')];
+        if (key === 'solution' && !d.hasSolution) kids.push(emptyBox(t.cxNoSolution));
+        else if (!g.items.length) kids.push(emptyBox(t.cxEmpty));
+        else kids.push(el('div.cx-list', ...g.items.map(itemRow)));
+        return el('section.cx-grp', ...kids);
+      };
       body.append(
-        fileSection(t.cxSolution, t.cxSolutionHint, d.solution, 'solution'),
-        fileSection(t.cxGlobal, t.cxGlobalHint, d.global, 'global'),
-        section(t.cxRules, t.cxRulesHint, d.rules.length ? el('div.cx-list', ...d.rules.map(ruleRow)) : emptyBox(t.cxEmptyRules)),
-        d.cli.length ? section(t.cxCli, t.cxCliHint, el('div.cx-list', ...d.cli.map(cliRow))) : null);
+        summaryCard(d),
+        el('div.cx-toolbar', addBtn, legend),
+        groupBlock('global', t.cxGroupGlobal, t.cxGroupGlobalHint),
+        groupBlock('solution', t.cxGroupSolution, ''));
     }
 
     // ---------- Skills tab ----------
@@ -257,24 +327,21 @@
     }
 
     function skillRow(item, scope) {
-      const toggle = el('button.cx-switch' + (item.enabled ? '.on' : ''), {
-        role: 'switch', 'aria-checked': String(item.enabled), 'aria-label': t.cxToggle(item.name), title: t.cxToggle(item.name),
-        onclick: () => changeSkills('skillsSetEnabled', { scope, name: item.name, enabled: !item.enabled }),
-      }, el('i'));
       const more = iconBtn('more', t.cxMore, (e) => openMenu(e.currentTarget, [
-        { label: t.skOpen, run: () => openFile(item.path) },
+        { label: t.skOpen, cls: 'action', run: () => openFile(item.path) },
         { sep: true },
         { label: t.skRemove, cls: 'action', run: () => removeSkill(item, scope) },
       ]));
+      const desc = (item.enabled ? '' : t.skOffPrefix + ' · ') + (item.description || '');
       return el('div.cx-row' + (item.enabled ? '' : '.off'),
         el('span.cx-ic', icon('spark')),
         el('div.cx-main',
-          el('div.cx-top', el('span.cx-name', item.name), item.hasScripts ? el('span.chip', t.skScripts) : null),
-          el('div.cx-sub', el('span.cx-desc', item.description || ''))),
-        el('div.cx-actions', toggle, more));
+          el('div.cx-top', el('span.cx-name', '/' + item.name), item.hasScripts ? el('span.cx-warnchip', { title: t.skScriptsTip }, t.skRunsScripts) : null),
+          el('div.cx-sub', el('span.cx-desc', desc))),
+        el('div.cx-actions', switchBtn(item.name, item.enabled, () => changeSkills('skillsSetEnabled', { scope, name: item.name, enabled: !item.enabled })), more));
     }
 
-    function pluginRows(items) {
+    function pluginBlocks(items, searching) {
       const groups = new Map();
       for (const i of items) {
         if (!groups.has(i.plugin)) groups.set(i.plugin, []);
@@ -282,26 +349,83 @@
       }
       const out = [];
       for (const [plugin, list] of groups) {
-        out.push(el('div.cx-plug-head', icon('gear'), el('b', plugin), el('span.cx-hint', t.skPluginCount(list.length))));
-        for (const i of list) {
-          out.push(el('div.cx-row.ro',
-            el('span.cx-ic', icon('lock')),
-            el('div.cx-main', el('div.cx-top', el('span.cx-name', i.name)), el('div.cx-sub', el('span.cx-desc', i.description || ''))),
-            el('div.cx-actions', el('button.cx-link', { onclick: () => openFile(i.path) }, t.cxOpen))));
+        const open = searching || state.openPlugins.has(plugin);
+        out.push(el('button.cx-plug', {
+          'aria-expanded': String(open), disabled: searching, // while searching, plugins with matches stay open
+          onclick: () => { if (state.openPlugins.has(plugin)) state.openPlugins.delete(plugin); else state.openPlugins.add(plugin); renderSkillList(); },
+        }, el('span.cx-plug-caret' + (open ? '.open' : ''), icon('chevron')), icon('gear'),
+        el('span.cx-plug-name', plugin, el('span.cx-hint', ' · ' + list.map((i) => i.name).join(', '))),
+        searching ? null : el('span.cx-plug-act', open ? t.skHide : t.skShow)));
+        if (open) {
+          for (const i of list) {
+            out.push(el('div.cx-row.ro.cx-plug-row',
+              el('span.cx-ic', icon('lock')),
+              el('div.cx-main', el('div.cx-top', el('span.cx-name', '/' + i.name)), el('div.cx-sub', el('span.cx-desc', i.description || ''))),
+              el('div.cx-actions', el('button.cx-link', { onclick: () => openFile(i.path) }, t.cxOpen))));
+          }
         }
       }
       return out;
     }
 
-    function renderSkills() {
+    // The search box and the list container live across renders so typing keeps the focus.
+    const sk = {};
+    function buildSkillsShell() {
+      sk.search = el('input', { type: 'search', placeholder: t.skSearch, 'aria-label': t.skSearch, value: state.query,
+        oninput: (e) => { state.query = e.target.value; renderSkillList(); } });
+      sk.install = el('button.btn.btn-primary.btn-small.cx-install', {
+        onclick: (e) => {
+          const hasProject = !!(state.skl && state.skl.hasProject);
+          openMenu(e.currentTarget, [
+            { label: t.skInstallPersonal, hint: t.skPersonalHint, run: () => installFlow('personal') },
+            { label: t.skInstallProject, hint: hasProject ? t.skProjectShortHint : t.skNoProject, disabled: !hasProject, run: () => installFlow('project') },
+          ]);
+        },
+      }, icon('plus'), t.skInstall, icon('chevron'));
+      sk.list = el('div.cx-sklist');
+      sk.root = el('div.cx-skills',
+        el('div.cx-toolbar', el('label.cx-search', icon('search'), sk.search), sk.install),
+        el('p.cx-intro', t.skIntro), sk.list);
+    }
+
+    function renderSkillList() {
+      clear(sk.list);
       const d = state.skl;
-      if (!d) { body.append(el('div.cx-loading', t.cxLoading)); return; }
-      body.append(
-        section(t.skPersonal, null, d.personal.length ? el('div.cx-list', ...d.personal.map((i) => skillRow(i, 'personal'))) : emptyBox(t.skEmpty)),
-        d.hasProject
-          ? section(t.skProject, t.skProjectHint, d.project.length ? el('div.cx-list', ...d.project.map((i) => skillRow(i, 'project'))) : emptyBox(t.skEmpty))
-          : section(t.skProject, t.skNoProject),
-        d.plugins.length ? section(t.skPlugins, t.skPluginsHint, el('div.cx-list', ...pluginRows(d.plugins))) : null);
+      if (!d) { sk.list.append(el('div.cx-loading', t.cxLoading)); return; }
+      const q = state.query.trim().toLowerCase();
+      const match = (i) => !q || i.name.toLowerCase().includes(q) || (i.description || '').toLowerCase().includes(q) || (i.plugin || '').toLowerCase().includes(q);
+      const personal = d.personal.filter(match);
+      const project = d.project.filter(match);
+      const plugins = d.plugins.filter(match);
+      const active = (list) => list.filter((i) => i.enabled).length;
+      const kids = [];
+      if (!q || personal.length) {
+        kids.push(el('section.cx-grp',
+          groupHead(t.skPersonalShort, t.skPersonalWhere, d.personal.length ? t.skActive(active(d.personal), d.personal.length) : ''),
+          personal.length ? el('div.cx-list', ...personal.map((i) => skillRow(i, 'personal'))) : emptyBox(t.skEmpty)));
+      }
+      if (!d.hasProject) {
+        if (!q) kids.push(el('section.cx-grp', groupHead(t.skProjectShort, ''), emptyBox(t.skNoProject)));
+      } else if (!q || project.length) {
+        kids.push(el('section.cx-grp',
+          groupHead(t.skProjectShort, t.skProjectWhere, d.project.length ? t.skActive(active(d.project), d.project.length) : ''),
+          project.length ? el('div.cx-list', ...project.map((i) => skillRow(i, 'project'))) : emptyBox(t.skEmpty)));
+      }
+      if (plugins.length) {
+        kids.push(el('section.cx-grp', groupHead(t.skPlugins, t.skPluginsWhere, String(d.plugins.length)), el('div.cx-list', ...pluginBlocks(plugins, !!q))));
+      }
+      if (q && !personal.length && !project.length && !plugins.length) {
+        sk.list.append(emptyBox(t.skNoMatch(state.query.trim())));
+        return;
+      }
+      sk.list.append(...kids);
+    }
+
+    function renderSkills() {
+      if (!sk.root) buildSkillsShell();
+      sk.install.disabled = !state.skl;
+      body.append(sk.root);
+      renderSkillList();
     }
 
     // ---------- Installing a skill ----------
@@ -324,7 +448,7 @@
     function installDialog(info, preferred) {
       return new Promise((resolve) => {
         let scope = preferred === 'project' && info.hasProject ? 'project' : 'personal';
-        const ov = el('div.overlay.cx-sub', { onmousedown: (e) => { if (e.target === ov) done(null); } });
+        let ov;
         const done = (value) => { ov.remove(); resolve(value); };
         const radio = (value, label, hint, disabled) => {
           const input = el('input', { type: 'radio', name: 'cx-dest', value, checked: scope === value, disabled: !!disabled, onchange: () => { scope = value; } });
@@ -348,7 +472,7 @@
             }
           },
         }, t.skInstallBtn);
-        ov.append(el('div.cxdlg.cx-small', { role: 'dialog', 'aria-label': t.skConfirmTitle },
+        ov = openOverlay(el('div.cxdlg.cx-small', { role: 'dialog', 'aria-label': t.skConfirmTitle },
           el('header.history-head', el('h2', t.skConfirmTitle)),
           el('div.cx-sub-body',
             el('dl.cx-kv',
@@ -359,9 +483,7 @@
               el('dd.cx-radios', radio('personal', t.skPersonalShort, t.skPersonalHint), radio('project', t.skProjectShort, t.skProjectShortHint, !info.hasProject)),
               el('dt', t.skFiles(info.fileCount)), el('dd', files)),
             info.hasScripts ? el('div.notice.notice-warn', icon('warn'), el('span', t.skScriptsWarning)) : null),
-          el('footer.cx-foot', el('span.spacer'), cancel, install)));
-        ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
-        document.body.append(ov);
+          el('footer.cx-foot', el('span.spacer'), cancel, install)), () => done(null));
         install.focus();
       });
     }
@@ -369,18 +491,21 @@
     // ---------- Footer and rendering ----------
     function renderFoot() {
       clear(foot);
-      if (state.tab === 'context') {
-        const total = state.ctx ? state.ctx.totals.tokens : 0;
-        foot.append(el('span.cx-total' + (total > HEAVY_TOKENS ? '.bad' : ''), t.cxTotal + ' ', el('b', t.cxTokens(approx(total)))));
-      } else {
-        const hasProject = !!(state.skl && state.skl.hasProject);
-        const entries = [{ label: t.skPersonalShort, hint: t.skPersonalHint, run: () => installFlow('personal') }];
-        if (hasProject) entries.push({ label: t.skProjectShort, hint: t.skProjectShortHint, run: () => installFlow('project') });
-        foot.append(el('span.cx-split',
-          el('button.btn.btn-primary', { onclick: () => installFlow('personal') }, icon('plus'), t.skInstall),
-          el('button.btn.btn-primary.cx-caret', { title: t.skInstallTo, 'aria-label': t.skInstallTo, onclick: (e) => openMenu(e.currentTarget, entries) }, icon('chevron'))));
+      if (state.changes > 0) {
+        foot.append(el('span.cx-pending', { role: 'status' }, icon('history'), t.cxPending(state.changes)),
+          el('button.btn.btn-small.btn-primary', { onclick: () => restart() }, t.cxRestart));
+      } else if (state.tab === 'skills') {
+        foot.append(el('span.cx-pending.quiet', t.skFootHint));
       }
       foot.append(el('span.spacer'), el('button.btn', { onclick: () => close() }, t.close));
+    }
+
+    function renderBadges() {
+      const set = (id, n) => { tabBadges[id].hidden = !n; tabBadges[id].textContent = String(n || ''); };
+      const c = state.ctx;
+      set('context', c ? c.groups.global.count + c.groups.solution.count : 0);
+      const s = state.skl;
+      set('skills', s ? [...s.personal, ...s.project].filter((i) => i.enabled).length : 0);
     }
 
     function render() {
@@ -388,13 +513,14 @@
         button.classList.toggle('active', id === state.tab);
         button.setAttribute('aria-selected', String(id === state.tab));
       }
-      clear(body);
+      while (body.firstChild) body.removeChild(body.firstChild);
       if (state.tab === 'context') renderContext(); else renderSkills();
+      renderBadges();
       renderFoot();
     }
 
     render();
     loadContext();
-    if (state.tab === 'skills') loadSkills();
+    loadSkills();
   };
 })();

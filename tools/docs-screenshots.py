@@ -82,8 +82,8 @@ async def run(b, lang, shoot):
     await snap(pg, 'context-panel.png')
     await pg.click('.cxdlg .cx-tab >> nth=1')
     await pg.wait_for_selector('.cxdlg .cx-row .cx-switch', timeout=8000)
-    await pg.click('.cxdlg .cx-split .btn >> nth=0'); await pg.wait_for_selector('.cx-sub .cx-radio', timeout=8000)
-    await pg.click('.cx-sub .btn-primary'); await pg.wait_for_timeout(500)
+    await pg.click('.cxdlg .cx-install'); await pg.click('.menu .menu-item >> nth=0'); await pg.wait_for_selector('.cx-layer .cx-radio', timeout=8000)
+    await pg.click('.cx-layer .btn-primary'); await pg.wait_for_timeout(500)
     body = await pg.inner_text('body')
     if 'undefined' in body: errs.append(f'{lang} context: "undefined" in page text')
 
