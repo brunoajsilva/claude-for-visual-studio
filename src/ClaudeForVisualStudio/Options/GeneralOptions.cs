@@ -40,5 +40,10 @@ namespace ClaudeForVisualStudio.Options
         [DisplayName("WebView developer tools")]
         [Description("Enables F12 / Inspect in the Claude window (useful to debug the extension).")]
         public bool EnableDevTools { get; set; }
+
+        [Category("Interface")]
+        [DisplayName("Draw the page inside the Visual Studio layout")]
+        [Description("Renders the Claude window as part of Visual Studio's layout, so windows that slide or pop over it (an auto-hidden Solution Explorer, menus, tooltips) appear on top as they should. Turn off if scrolling feels slow: the page then becomes a native window that always covers whatever slides over it. Visual Studio versions that ship a WebView2 SDK older than 1.0.2646 always use the native window. Takes effect after restarting Visual Studio.")]
+        public bool UseCompositionRendering { get; set; } = true;
     }
 }

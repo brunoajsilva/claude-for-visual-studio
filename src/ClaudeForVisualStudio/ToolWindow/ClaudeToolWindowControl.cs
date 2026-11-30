@@ -11,19 +11,20 @@ using ClaudeForVisualStudio.Services;
 using Microsoft.VisualStudio.PlatformUI;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.Wpf;
 using Newtonsoft.Json.Linq;
 
 namespace ClaudeForVisualStudio.ToolWindow
 {
     /// <summary>Content of the tool window: a WebView2 that loads the UI from the extension's web folder.</summary>
+    /// <remarks>See <see cref="BrowserView"/> for the two kinds of WebView2 element and why.</remarks>
     public sealed class ClaudeToolWindowControl : UserControl, IDisposable
     {
         private const string VirtualHost = "claude-vs.local";
 
-        private readonly WebView2 _webView;
+        private readonly Grid _grid;
         private readonly TextBlock _status;
         private readonly TaskCompletionSource<bool> _ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        private BrowserView _view;
         private HostBridge _bridge;
         private bool _initializationStarted;
 
@@ -31,12 +32,12 @@ namespace ClaudeForVisualStudio.ToolWindow
         {
             _status = new TextBlock { Text = "Opening Claude…", Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap };
             _status.SetResourceReference(TextBlock.ForegroundProperty, EnvironmentColors.ToolWindowTextBrushKey);
-            _webView = new WebView2 { Visibility = Visibility.Hidden };
+            _grid = new Grid();
+            _grid.Children.Add(_status);
+            Content = _grid;
 
-            var grid = new Grid();
-            grid.Children.Add(_status);
-            grid.Children.Add(_webView);
-            Content = grid;
+            var preferComposition = ClaudeForVisualStudioPackage.Instance?.Options.UseCompositionRendering ?? true;
+            SetView(BrowserView.Create(preferComposition));
             SetResourceReference(BackgroundProperty, EnvironmentColors.ToolWindowBackgroundBrushKey);
             Loaded += (s, e) => StartInitialization();
         }
@@ -44,27 +45,17 @@ namespace ClaudeForVisualStudio.ToolWindow
         /// <summary>Completes when the page is loaded and connected to the bridge.</summary>
         public Task WhenReadyAsync() => _ready.Task;
 
-        public bool IsWebViewFocused()
-        {
-            if (_webView.CoreWebView2 == null)
-            {
-                return false;
-            }
-
-            var focused = NativeMethods.GetFocus();
-            var host = _webView.Handle;
-            return focused != IntPtr.Zero && host != IntPtr.Zero && (focused == host || NativeMethods.IsChild(host, focused));
-        }
+        public bool IsWebViewFocused() => _view.HasKeyboardFocus();
 
         public void FocusWebView()
         {
             ThreadHelper.ThrowIfNotOnUIThread();
-            if (_webView.CoreWebView2 == null)
+            if (_view.CoreWebView2 == null)
             {
                 return;
             }
 
-            _webView.Focus();
+            _view.Focus();
             _bridge?.SendCommand("focus");
         }
 
@@ -78,7 +69,7 @@ namespace ClaudeForVisualStudio.ToolWindow
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             _bridge?.Dispose();
-            _webView.Dispose();
+            _view.Dispose();
         }
 
         /// <summary>
@@ -104,15 +95,13 @@ namespace ClaudeForVisualStudio.ToolWindow
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             try
             {
-                _webView.DefaultBackgroundColor = ThemeService.GetCurrent().Background;
-
                 // The Visual Studio install folder is read-only, so WebView2 gets its own user data folder.
                 var userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeForVisualStudio", "WebView2");
                 Directory.CreateDirectory(userDataFolder);
                 var environment = await CoreWebView2Environment.CreateAsync(null, userDataFolder, new CoreWebView2EnvironmentOptions());
-                await _webView.EnsureCoreWebView2Async(environment);
+                await EnsureViewAsync(environment);
 
-                var core = _webView.CoreWebView2;
+                var core = _view.CoreWebView2;
                 var webRoot = Path.Combine(Path.GetDirectoryName(typeof(ClaudeToolWindowControl).Assembly.Location), "web");
                 core.SetVirtualHostNameToFolderMapping(VirtualHost, webRoot, CoreWebView2HostResourceAccessKind.DenyCors);
                 ConfigureSettings(core);
@@ -133,6 +122,60 @@ namespace ClaudeForVisualStudio.ToolWindow
                 ActivityLog.LogError("ClaudeForVisualStudio", ex.ToString());
                 _ready.TrySetException(ex);
             }
+        }
+
+        /// <summary>
+        /// Creates the CoreWebView2. The composition control needs Windows.Graphics.Capture; if it cannot start,
+        /// the classic control takes its place, so the window still opens (with the airspace limitation).
+        /// </summary>
+        private async Task EnsureViewAsync(CoreWebView2Environment environment)
+        {
+            _view.DefaultBackgroundColor = ThemeService.GetCurrent().Background;
+            if (!_view.IsComposited)
+            {
+                await _view.EnsureCoreWebView2Async(environment);
+                return;
+            }
+
+            try
+            {
+                await _view.EnsureCoreWebView2Async(environment);
+                return;
+            }
+            catch (WebView2RuntimeNotFoundException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (!ex.IsCriticalFailure())
+            {
+                ActivityLog.LogWarning("ClaudeForVisualStudio", "WebView2CompositionControl failed to start, using WebView2: " + ex);
+            }
+
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            SetView(BrowserView.CreateClassic());
+            _view.DefaultBackgroundColor = ThemeService.GetCurrent().Background;
+            await _view.EnsureCoreWebView2Async(environment);
+        }
+
+        /// <summary>Puts a (hidden) browser element in the layout, replacing the previous one.</summary>
+        private void SetView(BrowserView view)
+        {
+            if (_view != null)
+            {
+                _grid.Children.Remove(_view.Element);
+                try
+                {
+                    _view.Dispose();
+                }
+                catch (Exception ex) when (!ex.IsCriticalFailure())
+                {
+                    ActivityLog.LogWarning("ClaudeForVisualStudio", "Disposing the WebView2 element: " + ex.Message);
+                }
+            }
+
+            _view = view;
+            _view.Element.Visibility = Visibility.Hidden;
+            _grid.Children.Add(_view.Element);
         }
 
         private void ConfigureSettings(CoreWebView2 core)
@@ -184,8 +227,8 @@ namespace ClaudeForVisualStudio.ToolWindow
 
         private void OnFirstNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
-            _webView.CoreWebView2.NavigationCompleted -= OnFirstNavigationCompleted;
-            _webView.Visibility = Visibility.Visible;
+            _view.CoreWebView2.NavigationCompleted -= OnFirstNavigationCompleted;
+            _view.Element.Visibility = Visibility.Visible;
             _status.Visibility = Visibility.Collapsed;
 
             // The page becomes usable when it says hello; the bridge then completes _ready.
@@ -195,7 +238,7 @@ namespace ClaudeForVisualStudio.ToolWindow
         {
             _status.Text = text;
             _status.Visibility = Visibility.Visible;
-            _webView.Visibility = Visibility.Hidden;
+            _view.Element.Visibility = Visibility.Hidden;
         }
     }
 }
