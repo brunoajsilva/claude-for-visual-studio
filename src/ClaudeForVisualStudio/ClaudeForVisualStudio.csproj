@@ -81,6 +81,7 @@
     <Compile Include="Services\SettingsStore.cs" />
     <Compile Include="Services\SkillService.cs" />
     <Compile Include="Services\WorkspaceService.cs" />
+    <Compile Include="ToolWindow\BrowserView.cs" />
     <Compile Include="ToolWindow\ClaudeToolWindow.cs" />
     <Compile Include="ToolWindow\ClaudeToolWindowControl.cs" />
   </ItemGroup>

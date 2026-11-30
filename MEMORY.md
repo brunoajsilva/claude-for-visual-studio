@@ -4,6 +4,9 @@ Project memory: decisions, the reasons behind them, verified facts and open item
 
 ## Decisions
 
+**The page is drawn with WebView2CompositionControl when Visual Studio has it.**
+The classic `WebView2` is an HwndHost, so it always paints over WPF content: an auto-hidden Solution Explorer, menus and tooltips slid under the Claude window ("airspace"). `WebView2CompositionControl` renders into the WPF visual tree and fixes that, at the cost of capture-based rendering (somewhat lower frame rate). It exists only from SDK 1.0.2646, and Visual Studio binding-redirects `Microsoft.Web.WebView2.Wpf` to the copy it ships, so the package reference stays old and `ToolWindow/BrowserView.cs` looks the type up at runtime in the loaded assembly. Older Visual Studio builds, a failed start (it needs Windows.Graphics.Capture) or the "Draw the page inside the Visual Studio layout" option turned off fall back to the classic control.
+
 **Run the user's Claude Code CLI, do not reimplement the agent.**
 The extension starts `claude` with `--input-format stream-json --output-format stream-json --verbose` and speaks the same control protocol as the Agent SDK. Sign-in, models, tools, MCP servers, hooks, `CLAUDE.md` and settings all keep working exactly as in the terminal, and new CLI features arrive without extension releases.
 
@@ -58,6 +61,8 @@ Entry points: top bar button, chip under the composer, Tools menu command "Manag
 - Worktree sessions need git 2.5+ and are removed only when the user asks.
 
 ## Open items
+
+- Composition rendering, not yet verified on Windows: that the Visual Studio builds we support ship a WebView2 SDK with `WebView2CompositionControl` (check the Activity Log for the fallback warning); that typing, Enter, Tab, arrows and Ctrl+C/V reach the page (`ClaudeToolWindow.PreProcessMessage` now relies on `IsKeyboardFocusWithin` for this control); scrolling smoothness; and that an auto-hidden Solution Explorer now slides over the window.
 
 - Context and skills panel, not yet verified against a real CLI on Windows: that `/compact` sent as a stream-json user message works after a resume; the `~/.claude/plugins/installed_plugins.json` schema used to list plugin skills; whether skills reload mid-session; that the temp context file reaches the model (check with `/context`). The C# was written without compiling; CI on `windows-latest` is the first check.
 
