@@ -39,6 +39,10 @@
     return sameDay ? CV.t.atTime(time) : CV.t.onDayAtTime(d.toLocaleDateString(CV.lang, { weekday: 'short', day: 'numeric' }), time);
   }
 
+  // The CLI's own aliases (default, sonnet, opus[1m], ...). With an LLM gateway in use, any other model in its list came
+  // from the gateway; without one, such rows are pinned IDs from settings (availableModels, modelPicker).
+  const isProxyModel = (m) => !/^(default|sonnet|opus|haiku|fable|opusplan|best)(\[[^\]]*\])?$/i.test(m.value);
+
   class Composer {
     constructor(app) {
       this.app = app;
@@ -207,8 +211,9 @@
       if (!s) return;
       const models = (s.init && s.init.models) || [];
       const cur = models.find((m) => m.value === (s.model || 'default'));
-      const fromDesc = cur && cur.description ? cur.description.split('·')[0].trim() : '';
-      const label = fromDesc || (cur ? cur.displayName.replace(/\s*\(.*\)$/, '') : s.model || (s.resolvedModel ? s.resolvedModel.replace(/^claude-/, '') : CV.t.model));
+      // A gateway model has no useful short description ("From gateway"), so it is shown by name.
+      const fromDesc = cur && cur.description && !isProxyModel(cur) ? cur.description.split('·')[0].trim() : '';
+      const label = fromDesc || (cur && isProxyModel(cur) ? cur.displayName : '') || (cur ? cur.displayName.replace(/\s*\(.*\)$/, '') : s.model || (s.resolvedModel ? s.resolvedModel.replace(/^claude-/, '') : CV.t.model));
       this.modelBtn.append(label);
       this.modelBtn.title = CV.t.model + (s.resolvedModel ? `: ${s.resolvedModel}` : '');
     }
@@ -217,10 +222,20 @@
       const s = this.session;
       const models = (s && s.init && s.init.models) || [];
       if (!models.length) return;
-      this.showMenu(this.modelBtn, models.map((m) => ({
+      const entry = (m) => ({
         label: m.displayName, hint: m.description, active: (s.model || 'default') === m.value,
-        run: () => { s.setModel(m.value); this.app.settings.model = m.value; this.app.saveSettings(); },
-      })));
+        run: async () => {
+          if (!await s.setModel(m.value)) return; // refused: keep the saved default as it was
+          this.app.settings.model = m.value;
+          this.app.saveSettings();
+        },
+      });
+      const host = this.app.gateway && this.app.gateway.host;
+      const own = host ? models.filter((m) => !isProxyModel(m)) : models;
+      const proxy = host ? models.filter(isProxyModel) : [];
+      this.showMenu(this.modelBtn, own.map(entry).concat(proxy.length
+        ? [{ sep: true }, { heading: CV.t.modelsProxyHost(host) }, ...proxy.map(entry)]
+        : []));
     }
 
     // ---------- Extra context files (Context panel) ----------
@@ -535,6 +550,7 @@
       const menu = el('div.menu', { role: 'menu' });
       entries.forEach((e) => {
         if (e.sep) { menu.append(el('div.menu-sep')); return; }
+        if (e.heading) { menu.append(el('div.menu-head', e.heading)); return; }
         menu.append(el('button.menu-item' + (e.active ? '.active' : '') + (e.cls ? '.' + e.cls : ''), {
           role: 'menuitemradio', 'aria-checked': String(!!e.active), disabled: !!e.disabled, title: e.disabled && e.hint ? e.hint : null,
           onclick: () => { this.closeMenu(); e.run(); },
@@ -567,4 +583,5 @@
   }
 
   CV.Composer = Composer;
+  CV.Composer.isProxyModel = isProxyModel;
 })();

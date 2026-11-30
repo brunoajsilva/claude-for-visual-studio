@@ -191,11 +191,19 @@
       }
     }
 
+    /** Switches the model; resolves false when the CLI refuses (it checks the model with the API first) and keeps the previous one. */
     async setModel(model) {
+      const previous = this.model;
       this.model = model;
       this.emit('model', model);
-      try { await this.control('set_model', { model }); } catch (e) {
+      try {
+        await this.control('set_model', { model });
+        return true;
+      } catch (e) {
+        this.model = previous;
+        this.emit('model', previous);
         this.addItem({ kind: 'system', level: 'warn', text: CV.t.modelChangeFailed(e.message) });
+        return false;
       }
     }
 

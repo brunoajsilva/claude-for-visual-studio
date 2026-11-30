@@ -1,6 +1,6 @@
 // Mock host for developing the UI in a regular browser (open web/dev/dev.html).
 // Imitates the C# host and a "claude" process speaking stream-json, including parallel subagents.
-// Query parameters: speed=<multiplier>, theme=dark|light, lang=en|pt-PT.
+// Query parameters: speed=<multiplier>, theme=dark|light, lang=en|pt-PT, gateway=1 (proxy that lists models) | empty (proxy that lists none), pinned=1 (a pinned model ID without a proxy), modelfail=1 (the CLI refuses every model switch).
 (function () {
   const params = new URLSearchParams(location.search);
   const SPEED = parseFloat(params.get('speed') || '1');
@@ -130,6 +130,7 @@ public class OrderService
           workspaceRoot: ROOT,
           solutionName: 'Contoso.Shop',
           settings: { allowBypass: false, autoVerify: params.get('verify') || 'build' },
+          gateway: params.get('gateway') ? { host: 'ai.cliente.pt', discovery: true } : null,
           theme: { dark: THEME !== 'light', vars: THEME === 'light' ? LIGHT : DARK },
           editorContext: { path: ROOT + '\\Contoso.Shop.Core\\Services\\OrderService.cs', rel: 'Contoso.Shop.Core\\Services\\OrderService.cs', selection: { startLine: 11, endLine: 17, text: FILE_TEXT['Contoso.Shop.Core\\Services\\OrderService.cs'].split('\n').slice(10, 17).join('\n') } },
         });
@@ -216,6 +217,11 @@ public class OrderService
               { value: 'default', displayName: 'Default (recommended)', description: 'Sonnet 5.5 · Efficient for routine tasks' },
               { value: 'opus', displayName: 'Opus', description: 'Opus 5.5 · Best for everyday, complex tasks' },
               { value: 'haiku', displayName: 'Haiku', description: 'Haiku 5.5 · Fastest for quick answers' },
+              ...(params.get('pinned') ? [{ value: 'claude-opus-4-8', displayName: 'Opus 4.8', description: 'Pinned in availableModels' }] : []),
+              ...(params.get('gateway') === '1' ? [
+                { value: 'claude-sonnet-4-6', displayName: 'Cliente Sonnet 4.6', description: 'Via proxy do cliente' },
+                { value: 'empresa-claude-opus-4-8', displayName: 'Opus 4.8', description: 'From gateway (empresa-claude-opus-4-8)' },
+              ] : []),
             ],
             commands: [
               { name: 'compact', description: 'Clear conversation history but keep a summary in context' },
@@ -257,7 +263,10 @@ public class OrderService
             rate_limits: params.get('plan') ? { five_hour: { utilization: 42, resets_at: new Date(Date.now() + 2.5 * 3600e3).toISOString() }, seven_day: { utilization: 0.71, resets_at: new Date(Date.now() + 3 * 86400e3).toISOString() } } : null,
           } } });
         }
-        if (r.subtype === 'set_model') return this.out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+        if (r.subtype === 'set_model') {
+          if (params.get('modelfail')) return this.later(300, () => this.out({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'API error: 404 model not found · model not changed' } }));
+          return this.out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+        }
         if (r.subtype === 'interrupt') {
           this.timers.forEach(clearTimeout);
           this.timers = [];

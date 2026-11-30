@@ -53,6 +53,7 @@
     <Compile Include="Cli\ClaudeProcess.cs" />
     <Compile Include="Cli\CliLocator.cs" />
     <Compile Include="Cli\CliVersion.cs" />
+    <Compile Include="Cli\GatewaySettings.cs" />
     <Compile Include="Commands\ClaudeCommands.cs" />
     <Compile Include="Editor\EditorService.cs" />
     <Compile Include="Editor\ThemeService.cs" />

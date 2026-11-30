@@ -45,7 +45,7 @@ It runs the Claude Code CLI already installed on your machine and gives it a nat
 
 The extension registers its own update feed (published to GitHub Pages on every release), so after the first install Visual Studio offers new versions like any Marketplace extension: under **Extensions > Manage Extensions > Updates**, or automatically if automatic updates are on. The feed also appears as a gallery named *Claude Code for Visual Studio* in **Tools > Options > Environment > Extensions**.
 
-Settings live in **Tools > Options > Claude Code > General**: CLI path, extra CLI arguments, initial permission mode, whether "Don't ask" mode is allowed, worktree folder and WebView developer tools.
+Settings live in **Tools > Options > Claude Code > General**: CLI path, extra CLI arguments, listing the models of an LLM gateway (proxy), initial permission mode, whether "Don't ask" mode is allowed, worktree folder and WebView developer tools.
 
 ## Commands
 

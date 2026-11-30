@@ -244,6 +244,7 @@ namespace ClaudeForVisualStudio.Bridge
                 ["theme"] = ThemeService.GetCurrent().ToJson(),
                 ["editorContext"] = EditorService.Instance.GetCurrentContext(),
                 ["debugException"] = DebuggerService.Instance.LastException,
+                ["gateway"] = GatewayInfo(options, WorkspaceService.Instance.GetRoot()),
                 ["settings"] = new JObject
                 {
                     ["model"] = stored["model"],
@@ -254,12 +255,22 @@ namespace ClaudeForVisualStudio.Bridge
             };
         }
 
+        /// <summary>The LLM gateway the CLI will use (host name only) and whether it will list its models; null without a gateway.</summary>
+        private static JToken GatewayInfo(GeneralOptions options, string workingDirectory)
+        {
+            var host = GatewaySettings.FindHost(workingDirectory);
+            return host == null
+                ? (JToken)JValue.CreateNull() // a cast: older C# versions need both branches of ?: to share a type
+                : new JObject { ["host"] = host, ["discovery"] = GatewaySettings.IsDiscoveryEnabled(options.DiscoverGatewayModels, workingDirectory) };
+        }
+
         private async Task<JToken> StartProcessAsync(JObject message)
         {
             var sessionId = (string)message["sid"];
             var cli = RequireCli();
             var arguments = (message["args"] as JArray)?.Select(a => (string)a).ToList() ?? new List<string>();
             var extraArguments = Options.ExtraArguments;
+            var discoverGatewayModels = Options.DiscoverGatewayModels;
             var workingDirectory = (string)message["cwd"];
             var solutionRoot = WorkspaceService.Instance.GetRoot(); // worktree sessions share the context of their solution
 
@@ -272,7 +283,7 @@ namespace ClaudeForVisualStudio.Bridge
             var context = await ContextService.PrepareSessionAsync(sessionId, solutionRoot, cli, extraArguments);
             arguments.AddRange(context.Arguments);
 
-            var process = await Task.Run(() => ClaudeProcess.Start(sessionId, cli, workingDirectory, arguments, extraArguments));
+            var process = await Task.Run(() => ClaudeProcess.Start(sessionId, cli, workingDirectory, arguments, extraArguments, discoverGatewayModels));
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
 
             process.LineReceived += line => EnqueueStdout(sessionId, line);

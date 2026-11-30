@@ -54,6 +54,7 @@
       Object.assign(this.settings, init.settings || {});
       this.workspace = { root: init.workspaceRoot || '', name: init.solutionName || '' };
       this.editorContext = init.editorContext || null;
+      this.gateway = init.gateway || null; // { host, discovery } when Claude Code runs through an LLM gateway
       if (init.debugException) this.debugState = init.debugException;
       if (!init.cliFound) { this.showCliMissing(init); return; }
       this.newSession();
@@ -182,7 +183,7 @@
       s.on('title', () => this.renderTabs());
       s.on('mode', () => isCur() && this.composer.renderMode());
       s.on('model', () => isCur() && this.composer.renderModel());
-      s.on('init', () => { if (isCur()) { this.composer.renderModel(); this.composer.renderMode(); } });
+      s.on('init', () => { this.checkGatewayModels(s); if (isCur()) { this.composer.renderModel(); this.composer.renderMode(); } });
       s.on('meta', () => isCur() && (this.composer.renderMeta(), this.composer.renderModel()));
       s.on('permissions', () => { if (isCur()) this.composer.renderDock(); this.renderAttention(); agentsDirty(); });
       s.on('todos', () => isCur() && this.composer.renderTodos());
@@ -195,6 +196,15 @@
         if (/not found|cannot find|no such file/i.test(msg)) this.showCliMissing({ error: msg });
         else s.addItem({ kind: 'system', level: 'error', text: msg, action: 'restart' });
       });
+    }
+
+    /** Tells the user once when a gateway is in use and model discovery is on but the gateway listed no models of its own. */
+    checkGatewayModels(s) {
+      const g = this.gateway;
+      const models = (s.init && s.init.models) || [];
+      if (!g || !g.discovery || this._gatewayWarned || !models.length || models.some(CV.Composer.isProxyModel)) return;
+      this._gatewayWarned = true;
+      s.addItem({ kind: 'system', level: 'warn', text: CV.t.gatewayNoModels(g.host) });
     }
 
     selectSession(s, view) {

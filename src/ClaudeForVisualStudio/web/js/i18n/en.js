@@ -31,6 +31,8 @@ CV.i18n.register('en', {
   attachImage: 'Pasted image',
   removeAttachment: 'Remove',
   model: 'Model',
+  modelsProxyHost: (host) => `From the proxy · ${host}`,
+  gatewayNoModels: (host) => `Claude Code is using the proxy ${host}, but the proxy listed no models of its own. It must answer GET /v1/models within 3 seconds, without redirects, with a valid token. Discovery can be switched off in Tools > Options > Claude Code.`,
   noFiles: 'No file matches.',
   commands: 'Commands',
   files: 'Files',

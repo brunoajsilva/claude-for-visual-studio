@@ -16,6 +16,11 @@ namespace ClaudeForVisualStudio.Options
         [Description("Arguments added to every session, for example: --add-dir C:\\other\\folder")]
         public string ExtraArguments { get; set; } = string.Empty;
 
+        [Category("Claude Code CLI")]
+        [DisplayName("Discover models from the proxy")]
+        [Description("When Claude Code runs through an LLM gateway (ANTHROPIC_BASE_URL), lists the models the gateway offers in the model picker, in addition to the Anthropic ones. The gateway must answer GET /v1/models within 3 seconds (set CLAUDE_CODE_GATEWAY_MODEL_DISCOVERY_TIMEOUT_MS for a slower one). Has no effect without a gateway. A CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY value in the environment or in Claude Code's settings files always wins over this setting.")]
+        public bool DiscoverGatewayModels { get; set; } = true;
+
         [Category("Permissions")]
         [DisplayName("Allow \"Don't ask\" mode")]
         [Description("Shows the bypassPermissions mode in the picker. Claude can then edit files and run commands without asking. Use only on disposable machines or worktrees.")]

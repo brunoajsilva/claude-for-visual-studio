@@ -42,7 +42,7 @@ namespace ClaudeForVisualStudio.Cli
 
         public int ProcessId => _process.Id;
 
-        public static ClaudeProcess Start(string id, CliInfo cli, string workingDirectory, IList<string> arguments, string extraArguments)
+        public static ClaudeProcess Start(string id, CliInfo cli, string workingDirectory, IList<string> arguments, string extraArguments, bool discoverGatewayModels)
         {
             var allArguments = new List<string>(arguments);
             if (!string.IsNullOrWhiteSpace(extraArguments))
@@ -53,6 +53,7 @@ namespace ClaudeForVisualStudio.Cli
             var startInfo = ProcessRunner.CreateStartInfo(cli.Path, string.Join(" ", allArguments.Select(ProcessRunner.Quote)), workingDirectory, redirectInput: true);
             startInfo.EnvironmentVariables["FORCE_COLOR"] = "0";
             startInfo.EnvironmentVariables.Remove("CLAUDECODE"); // do not inherit markers from a parent Claude Code session
+            GatewaySettings.ApplyTo(startInfo.EnvironmentVariables, discoverGatewayModels);
 
             var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
             if (!process.Start())
