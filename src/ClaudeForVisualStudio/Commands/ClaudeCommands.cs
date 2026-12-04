@@ -5,6 +5,7 @@ using ClaudeForVisualStudio.IdeTools;
 using ClaudeForVisualStudio.Infrastructure;
 using ClaudeForVisualStudio.ToolWindow;
 using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Shell.Interop;
 using Task = System.Threading.Tasks.Task;
 
 namespace ClaudeForVisualStudio.Commands
@@ -60,7 +61,7 @@ namespace ClaudeForVisualStudio.Commands
         /// <summary>Registers a command that opens the Claude window and then runs <paramref name="action"/>.</summary>
         private static void Register(OleMenuCommandService commandService, int id, Action<ClaudeToolWindowControl> action, bool onlyWhileDebuggerPaused = false)
         {
-            var command = new OleMenuCommand((s, e) => Execute(action), new CommandID(PackageGuids.CommandSet, id));
+            var command = new OleMenuCommand((s, e) => RunInClaude(action), new CommandID(PackageGuids.CommandSet, id));
             if (onlyWhileDebuggerPaused)
             {
                 command.BeforeQueryStatus += (s, e) =>
@@ -74,23 +75,47 @@ namespace ClaudeForVisualStudio.Commands
             commandService.AddCommand(command);
         }
 
-        private static void Execute(Action<ClaudeToolWindowControl> action)
+        /// <summary>
+        /// Opens the Claude window, waits for the page and runs <paramref name="action"/> on the UI thread.
+        /// Also used by the editor's Quick Actions, which can run before the package has loaded.
+        /// </summary>
+        internal static void RunInClaude(Action<ClaudeToolWindowControl> action)
         {
-            _package.JoinableTaskFactory.RunAsync(async () =>
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var package = _package ?? LoadPackage();
+            if (package == null)
+            {
+                ActivityLog.LogError("ClaudeForVisualStudio", "The package could not be loaded.");
+                return;
+            }
+
+            package.JoinableTaskFactory.RunAsync(async () =>
             {
                 try
                 {
-                    var control = await _package.ShowClaudeAsync();
+                    var control = await package.ShowClaudeAsync();
                     await control.WhenReadyAsync();
-                    await _package.JoinableTaskFactory.SwitchToMainThreadAsync();
+                    await package.JoinableTaskFactory.SwitchToMainThreadAsync();
                     action(control);
                 }
                 catch (Exception ex) when (!ex.IsCriticalFailure())
                 {
-                    await _package.JoinableTaskFactory.SwitchToMainThreadAsync();
+                    await package.JoinableTaskFactory.SwitchToMainThreadAsync();
                     ActivityLog.LogError("ClaudeForVisualStudio", ex.ToString());
                 }
             }).FileAndForget("ClaudeForVisualStudio/Command");
+        }
+
+        private static ClaudeForVisualStudioPackage LoadPackage()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (Package.GetGlobalService(typeof(SVsShell)) is IVsShell shell)
+            {
+                var guid = PackageGuids.Package;
+                shell.LoadPackage(ref guid, out _);
+            }
+
+            return ClaudeForVisualStudioPackage.Instance;
         }
     }
 }

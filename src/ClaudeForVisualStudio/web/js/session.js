@@ -707,7 +707,7 @@
       this.turnStart = null;
       this.emit('meta');
       this.refreshStatus();
-      this.emit('turnEnd', m);
+      this.emit('turnEnd', m, { durationMs: dur, interrupted, isError: isError && !interrupted });
       this.refreshUsage();
     }
 

@@ -4,6 +4,12 @@ Project memory: decisions, the reasons behind them, verified facts and open item
 
 ## Decisions
 
+**Quick Actions read squiggles, not Roslyn.**
+`QuickActions/` offers Claude in the light bulb only on an error/warning tag or a selection, so the bulb does not appear on every line. Errors come from `IErrorTag` (any language with squiggles); the tooltip is flattened to text (`ClassifiedTextElement`/`ContainerElement`). The C# side sends a `quickAction` payload (path, lines, code, diagnostics) and `app.runQuickAction` writes the prompt, so it is localised like every message sent on the user's behalf. The editor context is left out of that message because the payload already has the code. "Ask Claude about this" reuses `askAboutSelection`. `ClaudeCommands.RunInClaude` loads the package first, because a light bulb can be used before the package autoloads.
+
+**Notifications depend on where the user is.**
+The page sends `attention` with a localised title and the session title: on permission/question/plan requests, on a debugger exception, and at the end of a turn that took at least 20 s (`NOTIFY_AFTER_MS`) and was not interrupted. `ClaudeToolWindowControl.OnAttention` does nothing while VS is in front and the window visible; a hidden window gets "Claude Code ●" in its caption and a status bar message; VS in the background also flashes the taskbar and shows a Windows notification. The notification is a `NotifyIcon` balloon (Windows 10/11 show it as a normal notification) because a real toast needs an AppUserModelID that devenv.exe does not give extensions.
+
 **The page is drawn with WebView2CompositionControl when Visual Studio has it.**
 The classic `WebView2` is an HwndHost, so it always paints over WPF content: an auto-hidden Solution Explorer, menus and tooltips slid under the Claude window ("airspace"). `WebView2CompositionControl` renders into the WPF visual tree and fixes that, at the cost of capture-based rendering (somewhat lower frame rate). It exists only from SDK 1.0.2646, and Visual Studio binding-redirects `Microsoft.Web.WebView2.Wpf` to the copy it ships, so the package reference stays old and `ToolWindow/BrowserView.cs` looks the type up at runtime in the loaded assembly. Older Visual Studio builds, a failed start (it needs Windows.Graphics.Capture) or the "Draw the page inside the Visual Studio layout" option turned off fall back to the classic control.
 
@@ -61,6 +67,8 @@ Entry points: top bar button, chip under the composer, Tools menu command "Manag
 - Worktree sessions need git 2.5+ and are removed only when the user asks.
 
 ## Open items
+
+- Quick Actions and notifications, not yet verified on Windows (the web side was tested in `dev.html?qa=…`): that the MEF component loads (`MefComponent` asset) and the light bulb shows the Claude set on Roslyn squiggles and on a selection; the tooltip text extracted from Roslyn diagnostics; that the balloon shows as a notification on Windows 11, clicking it brings VS and the Claude window forward, and the tray icon disappears afterwards; that the caption dot clears when the tab is selected.
 
 - Composition rendering, not yet verified on Windows: that the Visual Studio builds we support ship a WebView2 SDK with `WebView2CompositionControl` (check the Activity Log for the fallback warning); that typing, Enter, Tab, arrows and Ctrl+C/V reach the page (`ClaudeToolWindow.PreProcessMessage` now relies on `IsKeyboardFocusWithin` for this control); scrolling smoothness; and that an auto-hidden Solution Explorer now slides over the window.
 

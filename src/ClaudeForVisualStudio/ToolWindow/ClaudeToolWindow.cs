@@ -13,12 +13,19 @@ namespace ClaudeForVisualStudio.ToolWindow
         private const int WM_CHAR = 0x0102;
         private const int VK_F1 = 0x70;
         private const int VK_F12 = 0x7B;
+        private const string Title = "Claude Code";
+        private const string TitleWithMarker = "Claude Code \u25CF"; // "●": something happened while the window was hidden
 
         public ClaudeToolWindow()
             : base(null)
         {
-            Caption = "Claude Code";
+            Caption = Title;
             Control = new ClaudeToolWindowControl();
+            Control.AttentionChanged += on =>
+            {
+                ThreadHelper.ThrowIfNotOnUIThread();
+                Caption = on ? TitleWithMarker : Title;
+            };
             Content = Control;
         }
 

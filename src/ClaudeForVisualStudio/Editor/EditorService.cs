@@ -217,15 +217,40 @@ namespace ClaudeForVisualStudio.Editor
             return result;
         }
 
-        /// <summary>Flashes Visual Studio in the taskbar when Claude needs an answer and VS is in the background.</summary>
+        /// <summary>True when Visual Studio's main window is the active window (false if it cannot be told).</summary>
+        public bool IsMainWindowForeground()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var handle = MainWindowHandle();
+            return handle != IntPtr.Zero && NativeMethods.GetForegroundWindow() == handle;
+        }
+
+        /// <summary>Brings Visual Studio to the front, restoring it if minimised (best effort: Windows may refuse).</summary>
+        public void ActivateMainWindow()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var handle = MainWindowHandle();
+            if (handle == IntPtr.Zero)
+            {
+                return;
+            }
+
+            if (NativeMethods.IsIconic(handle))
+            {
+                NativeMethods.ShowWindow(handle, NativeMethods.SW_RESTORE);
+            }
+
+            NativeMethods.SetForegroundWindow(handle);
+        }
+
+        /// <summary>Flashes Visual Studio in the taskbar when Claude needs the user and VS is in the background.</summary>
         public void RequestAttention()
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             try
             {
-                // Window.HWnd is an int in older SDKs and an IntPtr in newer ones; the cast works for both.
-                var handle = (IntPtr)Dte.MainWindow.HWnd;
-                if (NativeMethods.GetForegroundWindow() == handle)
+                var handle = MainWindowHandle();
+                if (handle == IntPtr.Zero || NativeMethods.GetForegroundWindow() == handle)
                 {
                     return;
                 }
@@ -242,6 +267,20 @@ namespace ClaudeForVisualStudio.Editor
             catch (Exception ex) when (!ex.IsCriticalFailure())
             {
                 // Best effort: the main window is not available (shutting down).
+            }
+        }
+
+        private IntPtr MainWindowHandle()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            try
+            {
+                // Window.HWnd is an int in older SDKs and an IntPtr in newer ones; the cast works for both.
+                return (IntPtr)Dte.MainWindow.HWnd;
+            }
+            catch (Exception ex) when (!ex.IsCriticalFailure())
+            {
+                return IntPtr.Zero; // shutting down
             }
         }
 

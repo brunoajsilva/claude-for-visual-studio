@@ -67,6 +67,7 @@
     <Compile Include="Infrastructure\JobObject.cs" />
     <Compile Include="Infrastructure\NativeMethods.cs" />
     <Compile Include="Infrastructure\ProcessRunner.cs" />
+    <Compile Include="Infrastructure\WindowsNotification.cs" />
     <Compile Include="Options\GeneralOptions.cs">
       <SubType>Component</SubType>
     </Compile>
@@ -81,6 +82,9 @@
     <Compile Include="Services\SettingsStore.cs" />
     <Compile Include="Services\SkillService.cs" />
     <Compile Include="Services\WorkspaceService.cs" />
+    <Compile Include="QuickActions\ClaudeSuggestedAction.cs" />
+    <Compile Include="QuickActions\ClaudeSuggestedActionsSource.cs" />
+    <Compile Include="QuickActions\ClaudeSuggestedActionsSourceProvider.cs" />
     <Compile Include="ToolWindow\BrowserView.cs" />
     <Compile Include="ToolWindow\ClaudeToolWindow.cs" />
     <Compile Include="ToolWindow\ClaudeToolWindowControl.cs" />
@@ -120,6 +124,7 @@
     <Reference Include="PresentationCore" />
     <Reference Include="PresentationFramework" />
     <Reference Include="System" />
+    <Reference Include="System.ComponentModel.Composition" />
     <Reference Include="System.Core" />
     <Reference Include="System.Data" />
     <Reference Include="System.Design" />

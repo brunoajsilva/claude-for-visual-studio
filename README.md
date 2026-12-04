@@ -18,6 +18,8 @@ It runs the Claude Code CLI already installed on your machine and gives it a nat
 - **Parallel agents**: each subagent gets its own colour and lane with a live timeline of tool calls, tokens and duration. The Agents panel shows them side by side and a drawer shows each agent's full transcript.
 - **Visual Studio tools for Claude**: `find_symbol`, `go_to_definition`, `find_references`, `find_callers`, `find_implementations`, `get_diagnostics`, `build`, `run_tests`, `get_debug_state`, `debug_evaluate`.
 - **Build and test loop**: after Claude edits code, the extension can build and run tests, and send failures back to Claude automatically (up to two attempts).
+- **Quick Actions (`Ctrl+.`)**: on an error or warning squiggle, *Fix with Claude* and *Explain with Claude*; on a selection, *Explain*, *Write tests* and *Ask Claude about this*. Works in any language that shows squiggles.
+- **Notifications**: when Claude finishes a long task, asks for approval or has a question while you are elsewhere, the taskbar button flashes, Windows shows a notification and a hidden Claude tab gets a dot (●). Click the notification to go back.
 - **Debugger integration**: when the debugger stops on an exception, one click sends the exception, stack and locals to Claude.
 - **Commit and pull request**: Claude drafts the commit message and PR description; you pick the target branch. Works with GitHub (`gh`) and Azure DevOps (`az repos`).
 - **Context and skills panel**: share `CLAUDE.md` and workflow files across solutions, add or remove them from the UI, switch `~/.claude/rules` on and off, and install, disable or remove skills (folder, `SKILL.md` or `.zip`).
@@ -45,7 +47,7 @@ It runs the Claude Code CLI already installed on your machine and gives it a nat
 
 The extension registers its own update feed (published to GitHub Pages on every release), so after the first install Visual Studio offers new versions like any Marketplace extension: under **Extensions > Manage Extensions > Updates**, or automatically if automatic updates are on. The feed also appears as a gallery named *Claude Code for Visual Studio* in **Tools > Options > Environment > Extensions**.
 
-Settings live in **Tools > Options > Claude Code > General**: CLI path, extra CLI arguments, listing the models of an LLM gateway (proxy), initial permission mode, whether "Don't ask" mode is allowed, worktree folder, WebView developer tools and whether the page is drawn inside the Visual Studio layout (on by default, so auto-hidden panels and menus show over the Claude window instead of behind it).
+Settings live in **Tools > Options > Claude Code > General**: CLI path, extra CLI arguments, listing the models of an LLM gateway (proxy), initial permission mode, whether "Don't ask" mode is allowed, worktree folder, WebView developer tools, Windows notifications, Claude in Quick Actions and whether the page is drawn inside the Visual Studio layout (on by default, so auto-hidden panels and menus show over the Claude window instead of behind it).
 
 ## Commands
 
@@ -53,6 +55,7 @@ Settings live in **Tools > Options > Claude Code > General**: CLI path, extra CL
 |---|---|---|
 | Claude Code (open window) | View > Other Windows, Tools > Claude Code | `Ctrl+Alt+K` |
 | Ask Claude (about the selection) | Editor context menu | `Ctrl+Shift+Alt+K` |
+| Fix / Explain with Claude, Explain, Write tests | Editor light bulb | `Ctrl+.` |
 | New Session / New Session in Isolated Worktree | Tools > Claude Code | |
 | Agents Panel, Resume Previous Session… | Tools > Claude Code | |
 | Fix Build Errors with Claude | Tools > Claude Code | |

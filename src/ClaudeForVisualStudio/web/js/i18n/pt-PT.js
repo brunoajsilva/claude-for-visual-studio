@@ -282,6 +282,16 @@ CV.i18n.register('pt-PT', {
   gitWorktreeRemoved: 'Worktree removido. O branch continua no repositório.',
   gitDefaultBranchSlug: 'alteracoes',
 
+  // Notifications outside the window (taskbar, Windows notification, window caption)
+  notifyDone: 'O Claude terminou',
+  notifyFailed: 'O Claude parou com um erro',
+  notifyInput: {
+    permission: 'O Claude precisa da tua aprovação',
+    question: 'O Claude tem uma pergunta para ti',
+    plan: 'O Claude tem um plano para reveres',
+  },
+  notifyDebug: 'O debugger parou numa exceção',
+
   // Messages sent to Claude on the user's behalf
   promptSelection: (start, end, path, lang, text) =>
     `<ide_selection>No Visual Studio, o utilizador selecionou as linhas ${start}-${end} de ${path}:\n\`\`\`${lang}\n${text}\n\`\`\`\nPode ou não estar relacionado com o pedido.</ide_selection>`,
@@ -293,6 +303,15 @@ CV.i18n.register('pt-PT', {
     `${phase === 'tests' ? 'Os testes falharam' : 'A compilação falhou'} no Visual Studio depois das tuas alterações:\n\n${details}\n\n` +
     'Corrige a causa. Não alteres testes só para passarem, a não ser que o próprio teste esteja errado. ' +
     'No fim confirma com as ferramentas build e run_tests do Visual Studio.',
+  promptQuick: {
+    diagnostic: (d) => `- ${d.severity === 'warning' ? 'Aviso' : 'Erro'} na linha ${d.line}: ${d.message}`,
+    code: (path, start, end, lang, code) => `Linhas ${start}-${end} de ${path}:\n\`\`\`${lang}\n${code}\n\`\`\``,
+    fix: (path) => `Corrige este problema que o Visual Studio assinala em ${path}:`,
+    fixEnd: 'Lê o código à volta antes de alterares alguma coisa. No fim, confirma o resultado com a ferramenta de build do Visual Studio.',
+    explainError: (path) => `Explica este problema que o Visual Studio assinala em ${path}: o que significa, porque acontece aqui e como se pode corrigir. Não alteres nenhum ficheiro.`,
+    explain: 'Explica o que este código faz, passo a passo, e assinala o que for surpreendente ou arriscado. Não alteres nenhum ficheiro.',
+    tests: 'Escreve testes unitários para este código. Usa a framework de testes e as convenções que a solução já usa, põe os testes junto dos que já existem e corre-os com a ferramenta run_tests do Visual Studio.',
+  },
   promptDebug: {
     exception: 'O depurador do Visual Studio parou numa exceção.',
     paused: (reason) => `O depurador do Visual Studio está em pausa (${reason || 'breakpoint'}).`,

@@ -283,6 +283,16 @@ CV.i18n.register('en', {
   gitWorktreeRemoved: 'Worktree removed. The branch stays in the repository.',
   gitDefaultBranchSlug: 'changes',
 
+  // Notifications outside the window (taskbar, Windows notification, window caption)
+  notifyDone: 'Claude finished',
+  notifyFailed: 'Claude stopped with an error',
+  notifyInput: {
+    permission: 'Claude needs your approval',
+    question: 'Claude has a question for you',
+    plan: 'Claude has a plan for you to review',
+  },
+  notifyDebug: 'The debugger stopped on an exception',
+
   // Messages sent to Claude on the user's behalf
   promptSelection: (start, end, path, lang, text) =>
     `<ide_selection>In Visual Studio, the user selected lines ${start}-${end} of ${path}:\n\`\`\`${lang}\n${text}\n\`\`\`\nThis may or may not be related to the request.</ide_selection>`,
@@ -294,6 +304,15 @@ CV.i18n.register('en', {
     `${phase === 'tests' ? 'The tests failed' : 'The build failed'} in Visual Studio after your changes:\n\n${details}\n\n` +
     'Fix the cause. Do not change tests just to make them pass, unless the test itself is wrong. ' +
     'When done, confirm with the Visual Studio build and run_tests tools.',
+  promptQuick: {
+    diagnostic: (d) => `- ${d.severity === 'warning' ? 'Warning' : 'Error'} on line ${d.line}: ${d.message}`,
+    code: (path, start, end, lang, code) => `Lines ${start}-${end} of ${path}:\n\`\`\`${lang}\n${code}\n\`\`\``,
+    fix: (path) => `Fix this problem that Visual Studio reports in ${path}:`,
+    fixEnd: 'Read the surrounding code before changing anything. When done, check the result with the Visual Studio build tool.',
+    explainError: (path) => `Explain this problem that Visual Studio reports in ${path}: what it means, why it happens here and how it could be fixed. Do not change any files.`,
+    explain: 'Explain what this code does, step by step, and point out anything surprising or risky. Do not change any files.',
+    tests: 'Write unit tests for this code. Use the test framework and conventions the solution already uses, put the tests next to the existing ones, and run them with the Visual Studio run_tests tool.',
+  },
   promptDebug: {
     exception: 'The Visual Studio debugger stopped on an exception.',
     paused: (reason) => `The Visual Studio debugger is paused (${reason || 'breakpoint'}).`,

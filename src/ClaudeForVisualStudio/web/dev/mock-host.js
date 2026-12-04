@@ -3,6 +3,18 @@
 // Query parameters: speed=<multiplier>, theme=dark|light, lang=en|pt-PT, gateway=1 (proxy that lists models) | empty (proxy that lists none), pinned=1 (a pinned model ID without a proxy), modelfail=1 (the CLI refuses every model switch).
 (function () {
   const params = new URLSearchParams(location.search);
+
+  // ?qa=fix|explainError|explain|tests: a light bulb action invoked in the editor (see QuickActions/*.cs).
+  function quickAction(action) {
+    const rel = 'Contoso.Shop.Core\\Services\\OrderService.cs';
+    const diagnostics = action === 'fix' || action === 'explainError'
+      ? [{ severity: 'error', line: 14, message: "CS0103: The name 'discount' does not exist in the current context" }]
+      : undefined;
+    return {
+      action, path: 'C:\\src\\Contoso.Shop\\' + rel, rel, startLine: 11, endLine: 17, diagnostics,
+      code: 'public decimal CalculateTotal(Order order)\n{\n    var total = order.Lines.Sum(l => l.Price * l.Quantity);\n    return total - discount;\n}',
+    };
+  }
   const SPEED = parseFloat(params.get('speed') || '1');
   const THEME = params.get('theme') || 'dark';
   const listeners = [];
@@ -124,6 +136,7 @@ public class OrderService
         return later(400, () => reply(m.id, null));
       case 'hello':
         if (params.get('exc')) later(2500, () => toPage({ type: 'debugException', state: exceptionState }));
+        if (params.get('qa')) later(1500, () => toPage({ type: 'command', name: 'quickAction', arg: quickAction(params.get('qa')) }));
         if (window.__ctxMock && window.__ctxMock.scenario) later(900, () => toPage({ type: 'command', name: 'context', arg: window.__ctxMock.scenario === 'skills' ? 'skills' : undefined }));
         return reply(m.id, {
           cliFound: params.get('nocli') ? false : true,
