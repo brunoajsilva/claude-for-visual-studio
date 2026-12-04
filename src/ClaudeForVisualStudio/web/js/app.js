@@ -2,6 +2,9 @@
 (function () {
   const { el, icon, clear, truncate, fmtAgo } = CV.util;
 
+  // A finished turn is announced outside the window only when it took at least this long.
+  const NOTIFY_AFTER_MS = 20000;
+
   class App {
     constructor() {
       this.sessions = [];
@@ -122,6 +125,8 @@
           return CV.gitDialog(this);
         case 'context':
           return CV.contextDialog(this, m.arg);
+        case 'quickAction':
+          return this.runQuickAction(m.arg);
         case 'explainException':
           this.setView('chat');
           if (!m.arg) return this.toast(CV.t.debugNotPaused);
@@ -172,7 +177,7 @@
     setDebugState(state) {
       this.debugState = state || null;
       this.composer.renderDock();
-      if (state) { this.setView('chat'); CV.host.send('attention', {}); }
+      if (state) { this.setView('chat'); this.notify(CV.t.notifyDebug, state.exception ? state.exception.type : ''); }
     }
 
     wireSession(s) {
@@ -187,11 +192,12 @@
       s.on('meta', () => isCur() && (this.composer.renderMeta(), this.composer.renderModel()));
       s.on('permissions', () => { if (isCur()) this.composer.renderDock(); this.renderAttention(); agentsDirty(); });
       s.on('todos', () => isCur() && this.composer.renderTodos());
-      s.on('turnEnd', () => { if (isCur()) this.composer.renderTodos(); });
+      s.on('turnEnd', (m, end) => { if (isCur()) this.composer.renderTodos(); this.notifyTurnEnd(s, end); });
       s.on('agent', (a) => { agentsDirty(); if (CV.agentsUI.drawerAgent() === a) CV.agentsUI.renderDrawer(); });
       s.on('agents', () => { agentsDirty(); this.renderTabs(); });
       s.on('activity', agentsDirty);
-      s.on('attention', () => CV.host.send('attention', {})); // the banner at the top already shows who is waiting
+      // The banner at the top already shows who is waiting; this reaches the user outside the window.
+      s.on('attention', (req) => this.notify(CV.t.notifyInput[req && req.kind] || CV.t.notifyInput.permission, s.title));
       s.on('fatal', (msg) => {
         if (/not found|cannot find|no such file/i.test(msg)) this.showCliMissing({ error: msg });
         else s.addItem({ kind: 'system', level: 'error', text: msg, action: 'restart' });
@@ -205,6 +211,17 @@
       if (!g || !g.discovery || this._gatewayWarned || !models.length || models.some(CV.Composer.isProxyModel)) return;
       this._gatewayWarned = true;
       s.addItem({ kind: 'system', level: 'warn', text: CV.t.gatewayNoModels(g.host) });
+    }
+
+    /** Asks the host to get the user's attention (taskbar, Windows notification, window caption). */
+    notify(title, body) {
+      CV.host.send('attention', { title, body: body || '' });
+    }
+
+    /** Long turns only: a quick answer is still on screen, and a stopped one was stopped by the user. */
+    notifyTurnEnd(s, end) {
+      if (!end || end.interrupted || end.durationMs < NOTIFY_AFTER_MS) return;
+      this.notify(end.isError ? CV.t.notifyFailed : CV.t.notifyDone, s.title);
     }
 
     selectSession(s, view) {
@@ -233,11 +250,41 @@
       this.renderAgentsBtn();
     }
 
-    runPrompt(text) {
+    // Sends a prompt on the user's behalf. A draft in the composer (text and images) is kept for later.
+    runPrompt(text, opts = {}) {
       if (!this.current) this.newSession();
       this.setView('chat');
-      this.composer.input.value = text;
-      this.composer.submit();
+      const c = this.composer;
+      const draft = { text: c.input.value, images: c.images, includeContext: c.includeContext };
+      c.images = [];
+      if (opts.noContext) c.includeContext = false;
+      c.input.value = text;
+      c.submit();
+      c.includeContext = draft.includeContext;
+      if (!c.input.value) c.input.value = draft.text; // sent: bring the draft back
+      c.images = draft.images.concat(c.images);
+      c.autosize();
+      c.renderChips();
+      c.updateSend();
+    }
+
+    // Light bulb (Ctrl+.) actions from the editor. The payload already carries the code, so the
+    // editor context is left out of the message.
+    runQuickAction(a) {
+      if (!a || !a.path) return;
+      const p = CV.t.promptQuick;
+      const path = a.rel || a.path;
+      const code = p.code(path, a.startLine, a.endLine, CV.md.langFromPath(a.path), a.code || '');
+      const diagnostics = (a.diagnostics || []).map(p.diagnostic);
+      let parts;
+      switch (a.action) {
+        case 'fix': parts = [p.fix(path), ...diagnostics, '', code, '', p.fixEnd]; break;
+        case 'explainError': parts = [p.explainError(path), ...diagnostics, '', code]; break;
+        case 'explain': parts = [p.explain, '', code]; break;
+        case 'tests': parts = [p.tests, '', code]; break;
+        default: return;
+      }
+      this.runPrompt(parts.join('\n'), { noContext: true });
     }
 
     showAgents(s) {

@@ -30,17 +30,20 @@ namespace ClaudeForVisualStudio.Bridge
         private readonly Dictionary<string, ClaudeProcess> _processes = new Dictionary<string, ClaudeProcess>();
         private readonly ConcurrentQueue<KeyValuePair<string, string>> _pendingStdout = new ConcurrentQueue<KeyValuePair<string, string>>();
         private readonly Action _pageReady;
+        private readonly Action<string, string> _attention;
         private readonly CancellationTokenSource _disposal = new CancellationTokenSource(); // cancels long requests (builds, tests) when the window closes
         private int _stdoutFlushScheduled;
         private bool _disposed;
 
         /// <param name="webView">The WebView2 that hosts the page.</param>
         /// <param name="pageReady">Called on the UI thread when the page says hello (it can then receive commands).</param>
-        public HostBridge(CoreWebView2 webView, Action pageReady)
+        /// <param name="attention">Called on the UI thread with a title and a text when Claude needs the user or finished a long task.</param>
+        public HostBridge(CoreWebView2 webView, Action pageReady, Action<string, string> attention)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             _webView = webView;
             _pageReady = pageReady;
+            _attention = attention;
             _handlers = CreateHandlers();
             _webView.WebMessageReceived += OnWebMessageReceived;
 
@@ -150,7 +153,7 @@ namespace ClaudeForVisualStudio.Bridge
                 ["attention"] = async m =>
                 {
                     await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-                    EditorService.Instance.RequestAttention();
+                    _attention((string)m["title"], (string)m["body"]);
                     return null;
                 },
                 ["copy"] = async m =>

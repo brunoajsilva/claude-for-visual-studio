@@ -21,6 +21,7 @@ src/ClaudeForVisualStudio/
   Infrastructure/                   Win32 interop, job object, process runner
   Options/                          Tools > Options page
   Services/                         git, workspace, session history, settings, paths
+  QuickActions/                     light bulb (Ctrl+.) entries: MEF ISuggestedActionsSource
   ToolWindow/                       ToolWindowPane + WebView2 control
   web/
     index.html                      entry page loaded from https://claude-vs.local/
@@ -51,7 +52,7 @@ docs/                               README screenshots (generated)
 
 ## How to verify changes
 
-- Web UI: open `web/dev/dev.html` (try `?lang=pt-PT`, `?theme=light`, `?exc=1`, `?plan=1`, `?gateway=1|empty`). `python tools/docs-screenshots.py` drives every scenario in both languages and fails on page errors.
+- Web UI: open `web/dev/dev.html` (try `?lang=pt-PT`, `?theme=light`, `?exc=1`, `?plan=1`, `?gateway=1|empty`, `?qa=fix|explainError|explain|tests`). `python tools/docs-screenshots.py` drives every scenario in both languages and fails on page errors.
 - Syntax: `node --check` on every changed `.js` file (CI does this).
 - C#: build in Visual Studio or `msbuild ClaudeForVisualStudio.sln /restore /p:Configuration=Release` on Windows. It cannot be built on macOS/Linux; CI builds it on `windows-latest`.
 - Protocol changes: test against a real `claude` CLI. The message shapes are not documented in full; check what the CLI actually sends.

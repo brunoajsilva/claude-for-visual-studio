@@ -42,6 +42,16 @@ namespace ClaudeForVisualStudio.Options
         public bool EnableDevTools { get; set; }
 
         [Category("Interface")]
+        [DisplayName("Windows notifications")]
+        [Description("When Visual Studio is in the background, shows a Windows notification when Claude finishes a task that took more than 20 seconds, asks for approval or has a question. The taskbar button flashes either way, and a hidden Claude window shows a dot in its tab.")]
+        public bool ShowWindowsNotifications { get; set; } = true;
+
+        [Category("Interface")]
+        [DisplayName("Claude in Quick Actions (Ctrl+.)")]
+        [Description("Adds Claude to the editor's light bulb: \"Fix with Claude\" and \"Explain with Claude\" on errors and warnings, and \"Explain\", \"Write tests\" and \"Ask Claude about this\" on a selection.")]
+        public bool ShowQuickActions { get; set; } = true;
+
+        [Category("Interface")]
         [DisplayName("Draw the page inside the Visual Studio layout")]
         [Description("Renders the Claude window as part of Visual Studio's layout, so windows that slide or pop over it (an auto-hidden Solution Explorer, menus, tooltips) appear on top as they should. Turn off if scrolling feels slow: the page then becomes a native window that always covers whatever slides over it. Visual Studio versions that ship a WebView2 SDK older than 1.0.2646 always use the native window. Takes effect after restarting Visual Studio.")]
         public bool UseCompositionRendering { get; set; } = true;

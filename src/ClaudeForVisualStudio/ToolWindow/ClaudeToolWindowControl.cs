@@ -5,11 +5,13 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using ClaudeForVisualStudio.Bridge;
+using ClaudeForVisualStudio.Commands;
 using ClaudeForVisualStudio.Editor;
 using ClaudeForVisualStudio.Infrastructure;
 using ClaudeForVisualStudio.Services;
 using Microsoft.VisualStudio.PlatformUI;
 using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Shell.Interop;
 using Microsoft.Web.WebView2.Core;
 using Newtonsoft.Json.Linq;
 
@@ -40,7 +42,17 @@ namespace ClaudeForVisualStudio.ToolWindow
             SetView(BrowserView.Create(preferComposition));
             SetResourceReference(BackgroundProperty, EnvironmentColors.ToolWindowBackgroundBrushKey);
             Loaded += (s, e) => StartInitialization();
+            IsVisibleChanged += (s, e) =>
+            {
+                if (IsVisible)
+                {
+                    AttentionChanged?.Invoke(false); // the user is looking at the window again
+                }
+            };
         }
+
+        /// <summary>Raised on the UI thread when the "needs a look" marker of the window caption turns on or off.</summary>
+        public event Action<bool> AttentionChanged;
 
         /// <summary>Completes when the page is loaded and connected to the bridge.</summary>
         public Task WhenReadyAsync() => _ready.Task;
@@ -70,6 +82,7 @@ namespace ClaudeForVisualStudio.ToolWindow
             ThreadHelper.ThrowIfNotOnUIThread();
             _bridge?.Dispose();
             _view.Dispose();
+            WindowsNotification.Dispose();
         }
 
         /// <summary>
@@ -107,7 +120,7 @@ namespace ClaudeForVisualStudio.ToolWindow
                 ConfigureSettings(core);
                 ConfigureNavigation(core);
 
-                _bridge = new HostBridge(core, pageReady: () => _ready.TrySetResult(true));
+                _bridge = new HostBridge(core, pageReady: () => _ready.TrySetResult(true), attention: OnAttention);
                 core.NavigationCompleted += OnFirstNavigationCompleted;
                 core.Navigate($"https://{VirtualHost}/index.html?lang={UiLanguage()}");
             }
@@ -223,6 +236,56 @@ namespace ClaudeForVisualStudio.ToolWindow
                     ShowStatus("The Claude window stopped responding. Close it and open it again (View > Other Windows > Claude Code).");
                 }
             };
+        }
+
+        /// <summary>
+        /// Claude finished a long task or needs an answer. What reaches the user depends on where they are:
+        /// Visual Studio in the background gets a flashing taskbar button and a Windows notification;
+        /// the Claude window hidden behind another tab gets a marker in its caption and a status bar message.
+        /// Nothing happens while the user is looking at the window.
+        /// </summary>
+        private void OnAttention(string title, string text)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            try
+            {
+                title = string.IsNullOrWhiteSpace(title) ? "Claude Code" : title;
+                var inForeground = EditorService.Instance.IsMainWindowForeground();
+                if (inForeground && IsVisible)
+                {
+                    return;
+                }
+
+                if (!IsVisible)
+                {
+                    AttentionChanged?.Invoke(true);
+                }
+
+                if (Package.GetGlobalService(typeof(SVsStatusbar)) is IVsStatusbar statusBar)
+                {
+                    statusBar.SetText(string.IsNullOrWhiteSpace(text) ? title : $"{title}: {text}");
+                }
+
+                if (!inForeground)
+                {
+                    EditorService.Instance.RequestAttention();
+                    if (ClaudeForVisualStudioPackage.Instance?.Options.ShowWindowsNotifications ?? true)
+                    {
+                        WindowsNotification.Show(title, text, OnNotificationClicked);
+                    }
+                }
+            }
+            catch (Exception ex) when (!ex.IsCriticalFailure())
+            {
+                ActivityLog.LogWarning("ClaudeForVisualStudio", "Attention: " + ex.Message);
+            }
+        }
+
+        private static void OnNotificationClicked()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            EditorService.Instance.ActivateMainWindow();
+            ClaudeCommands.RunInClaude(control => { });
         }
 
         private void OnFirstNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
