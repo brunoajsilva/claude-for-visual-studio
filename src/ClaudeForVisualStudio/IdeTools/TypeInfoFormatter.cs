@@ -112,7 +112,7 @@ namespace ClaudeForVisualStudio.IdeTools
                 var matches = declarations
                     .OfType<INamedTypeSymbol>()
                     .Where(t => Accepts(t, query))
-                    .Distinct(SymbolEqualityComparer.Default)
+                    .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default)
                     .ToList();
                 if (matches.Count == 0)
                 {
