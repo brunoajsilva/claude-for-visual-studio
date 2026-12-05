@@ -33,6 +33,9 @@ namespace ClaudeForVisualStudio.IdeTools
                 {
                     case "get_solution_structure":
                         return IdeToolResult.Success(await SolutionStructure.DescribeAsync(args.String("project"), args.Bool("packages", true), cancellationToken));
+                    case "get_type_info":
+                        return IdeToolResult.Success(await TypeInfoFormatter.DescribeAsync(
+                            args.String("name"), args.String("member"), args.String("project"), args.String("file"), args.Int("line"), args.String("name"), args.Bool("inherited", false), cancellationToken));
                     case "get_diagnostics":
                         return await GetDiagnosticsAsync(args.String("file"), args.String("severity") != "error", cancellationToken);
                     case "find_symbol":

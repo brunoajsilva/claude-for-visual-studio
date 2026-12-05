@@ -135,7 +135,7 @@ CV.i18n.register('en', {
     mcp__visualstudio__find_callers: 'Callers', mcp__visualstudio__find_implementations: 'Implementations',
     mcp__visualstudio__build: 'Build', mcp__visualstudio__run_tests: 'Tests',
     mcp__visualstudio__get_debug_state: 'Debugger', mcp__visualstudio__debug_evaluate: 'Evaluate',
-    mcp__visualstudio__get_solution_structure: 'Solution',
+    mcp__visualstudio__get_solution_structure: 'Solution', mcp__visualstudio__get_type_info: 'Type',
   },
   inPath: (path) => ` in ${path}`,
   solution: 'solution',

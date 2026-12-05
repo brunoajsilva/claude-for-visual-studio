@@ -278,6 +278,10 @@ namespace ClaudeForVisualStudio.IdeTools
             return (solution, root);
         }
 
+        /// <summary>The symbol at file:line (found by name or column), for tools that start from a location.</summary>
+        internal static async Task<ISymbol> ResolveSymbolAsync(string file, int line, string name, int column, CancellationToken cancellationToken) =>
+            (await ResolveAsync(file, line, name, column, cancellationToken)).Symbol;
+
         /// <summary>
         /// Finds the symbol named <paramref name="name"/> on (or near) <paramref name="line"/> of <paramref name="file"/>.
         /// Without a file, looks the name up across the solution and fails when it is ambiguous.
@@ -399,7 +403,7 @@ namespace ClaudeForVisualStudio.IdeTools
             return null;
         }
 
-        private static string FirstLocation(ISymbol symbol, string root)
+        internal static string FirstLocation(ISymbol symbol, string root)
         {
             var location = symbol.Locations.FirstOrDefault(l => l.IsInSource);
             return location == null ? "(metadata)" : FormatLocation(location, root);

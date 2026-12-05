@@ -23,7 +23,7 @@ It runs the Claude Code CLI already installed on your machine and gives it a nat
 - **Debugger integration**: when the debugger stops on an exception, one click sends the exception, stack and locals to Claude.
 - **Commit and pull request**: Claude drafts the commit message and PR description; you pick the target branch. Works with GitHub (`gh`) and Azure DevOps (`az repos`).
 - **Context and skills panel**: share `CLAUDE.md` and workflow files across solutions, add or remove them from the UI, switch `~/.claude/rules` on and off, and install, disable or remove skills (folder, `SKILL.md` or `.zip`).
-- **Context and usage meters**, session history and resume, `@` file mentions, slash commands, isolated git worktree sessions.
+- **Context and usage meters** (with local statistics of the Visual Studio tools Claude uses), session history and resume, `@` file mentions, slash commands, isolated git worktree sessions.
 - **UI languages**: English and Portuguese (Portugal), following the Visual Studio UI language.
 
 | Agents panel | Build loop | Commit and pull request |
@@ -37,6 +37,8 @@ Claude Code on its own sees your code as text: it reads files, searches with gre
 | Tool | What it does | Why it beats text search or the shell | Asks first |
 |---|---|---|---|
 | `get_diagnostics` | Errors and warnings. With a file, compiles that file right now; without one, returns the Error List. | Claude checks that an edit compiles in seconds, without a full build. | No |
+| `get_solution_structure` | Projects with language, output type, target frameworks, project references and NuGet packages (with the resolved versions), plus the startup project and active configuration. | Claude reads the real build graph instead of guessing from `.csproj` files; it knows which framework and package versions an API must work with. | No |
+| `get_type_info` | Describes a type as the solution references it: assembly and version, base type, interfaces, members with signatures and one-line docs. Works for NuGet and framework types; with `member`, the full docs of those members. | Claude checks an API against the version really in use instead of recalling it from memory, so fewer invented or outdated calls. | No |
 | `find_symbol` | Finds types and members by name, including partial names and camel-case abbreviations (`OrdSvc`). | Only declarations: no hits in comments, strings or unrelated names. | No |
 | `go_to_definition` | Opens the declaration of a symbol, with its code. | Resolves overloads, extension methods and partial classes; for library types, names the assembly and shows the XML docs. | No |
 | `find_references` | Every reference to a symbol across the solution, grouped by file. | Exact: a method called `Save` is not confused with every other `Save`. | No |
@@ -46,6 +48,8 @@ Claude Code on its own sees your code as text: it reads files, searches with gre
 | `run_tests` | Runs tests (all, one project or a filter) and returns counts plus the message and stack trace of each failure. | A short, structured result instead of pages of console output. | Yes |
 | `get_debug_state` | When the debugger is paused: the exception, the call stack and the local variables. | Claude sees the real state of the program at the failure, not only the code. | No |
 | `debug_evaluate` | Evaluates an expression in the paused frame, like the Watch window. | Confirms a hypothesis ("is `order.Lines` empty here?") instead of assuming. | Yes |
+
+**Usage statistics.** The extension counts, locally, how often Claude uses each tool, how many calls failed and roughly how many tokens the results returned (characters divided by four). They are in the usage popover under the context meter, with a reset link. The numbers stay in `%LOCALAPPDATA%\ClaudeForVisualStudio\tool-usage.json` and are never sent anywhere.
 
 **How it works.** The tools are an MCP server inside the extension, with no extra process or port: the CLI sends the calls to the Claude window, and Visual Studio runs them. Read-only tools (and `build`) run without a prompt; `run_tests` and `debug_evaluate` can run your code, so they ask first like any other action. Roslyn tools cover C# and Visual Basic; for other languages Claude uses its own file and search tools.
 

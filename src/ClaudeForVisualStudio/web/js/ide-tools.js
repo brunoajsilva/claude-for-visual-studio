@@ -43,6 +43,19 @@
       readOnly: true,
     },
     {
+      name: 'get_type_info',
+      description: 'Shows a type as this solution really references it: assembly and version, base type, interfaces and members with signatures and one-line docs. Works for NuGet and framework types, not only your own code, so check an API here before using it instead of relying on memory. Pass a type name, or file and line to describe the type of the symbol there. Pass member to filter members and get their full docs (inherited ones included).',
+      inputSchema: { type: 'object', properties: {
+        name: { type: 'string', description: 'Type name: short ("ServiceBusProcessor", "List<T>") or with namespace ("System.Collections.Generic.List"). With file and line, the identifier on that line.' },
+        member: { type: 'string', description: 'Only members whose name contains this text, with full documentation (summary, parameters, returns, exceptions).' },
+        project: { type: 'string', description: 'Look in this project and its references only.' },
+        file: symbolArgs.file,
+        line: symbolArgs.line,
+        inherited: { type: 'boolean', description: 'Also list members inherited from base types. Default false.' },
+      } },
+      readOnly: true,
+    },
+    {
       name: 'find_references',
       description: 'Semantic "Find All References" across the whole solution. Exact results (no false positives from text search), grouped by file with the line of code.',
       inputSchema: { type: 'object', properties: symbolArgs },
@@ -118,7 +131,7 @@
             protocolVersion: (msg.params && msg.params.protocolVersion) || '2025-06-18',
             capabilities: { tools: {} },
             serverInfo: { name: SERVER, version: '1.0.0' },
-            instructions: 'Tools backed by the running Visual Studio instance. For C#/VB code, prefer find_symbol, go_to_definition, find_references and find_callers over grep: they are exact. After editing C# files, check them with get_diagnostics (file) or build. When the user is debugging, get_debug_state shows the exception, call stack and locals. Call get_solution_structure once before relying on project, framework or package details.',
+            instructions: 'Tools backed by the running Visual Studio instance. For C#/VB code, prefer find_symbol, go_to_definition, find_references and find_callers over grep: they are exact. After editing C# files, check them with get_diagnostics (file) or build. When the user is debugging, get_debug_state shows the exception, call stack and locals. Call get_solution_structure once before relying on project, framework or package details. Before using an API from a NuGet package or the framework, check it with get_type_info: it shows the version the solution references.',
           });
         case 'tools/list':
           return ok({ tools: TOOLS.map(({ name, description, inputSchema, readOnly }) => ({ name, description, inputSchema, annotations: { readOnlyHint: !!readOnly } })) });

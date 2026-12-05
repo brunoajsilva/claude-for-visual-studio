@@ -11,6 +11,7 @@ using ClaudeForVisualStudio.Infrastructure;
 using ClaudeForVisualStudio.Services;
 using Microsoft.CodeAnalysis;
 using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Threading;
 using Newtonsoft.Json.Linq;
 
 namespace ClaudeForVisualStudio.IdeTools

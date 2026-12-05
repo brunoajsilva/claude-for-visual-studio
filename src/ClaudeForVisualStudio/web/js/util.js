@@ -209,6 +209,11 @@
         if (!input.name) return location;
         return location ? input.name + CV.t.inPath(location) : input.name;
       }
+      case 'mcp__visualstudio__get_type_info':
+      {
+        if (input.name) return input.member ? input.name + '.' + input.member : input.name;
+        return input.file ? rel(input.file) + (input.line ? ':' + input.line : '') : '';
+      }
       case 'mcp__visualstudio__get_diagnostics': return input.file ? rel(input.file) : CV.t.errorList;
       case 'mcp__visualstudio__build': case 'mcp__visualstudio__get_solution_structure': return input.project || CV.t.solution;
       case 'mcp__visualstudio__run_tests': return input.filter || input.project || CV.t.allTests;

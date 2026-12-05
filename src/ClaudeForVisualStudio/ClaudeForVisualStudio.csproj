@@ -64,6 +64,7 @@
     <Compile Include="IdeTools\RoslynNavigator.cs" />
     <Compile Include="IdeTools\SolutionStructure.cs" />
     <Compile Include="IdeTools\ToolUsageStore.cs" />
+    <Compile Include="IdeTools\TypeInfoFormatter.cs" />
     <Compile Include="Infrastructure\BackgroundWork.cs" />
     <Compile Include="Infrastructure\ExceptionExtensions.cs" />
     <Compile Include="Infrastructure\JobObject.cs" />
