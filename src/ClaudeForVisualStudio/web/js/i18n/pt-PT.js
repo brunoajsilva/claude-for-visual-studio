@@ -134,6 +134,7 @@ CV.i18n.register('pt-PT', {
     mcp__visualstudio__find_callers: 'Quem chama', mcp__visualstudio__find_implementations: 'Implementações',
     mcp__visualstudio__build: 'Compilar', mcp__visualstudio__run_tests: 'Testes',
     mcp__visualstudio__get_debug_state: 'Depurador', mcp__visualstudio__debug_evaluate: 'Avaliar',
+    mcp__visualstudio__get_solution_structure: 'Solução',
   },
   inPath: (path) => ` em ${path}`,
   solution: 'solução',
@@ -209,6 +210,13 @@ CV.i18n.register('pt-PT', {
   atTime: (time) => `às ${time}`,
   onDayAtTime: (day, time) => `${day} às ${time}`,
   usageNoData: 'Os detalhes aparecem depois da primeira resposta.',
+  toolUsageTitle: (since) => `Ferramentas do Visual Studio${since ? ' desde ' + since : ''}`,
+  toolUsageTool: 'Ferramenta',
+  toolUsageCalls: 'Chamadas',
+  toolUsageErrors: 'Erros',
+  toolUsageReturned: 'Devolvido',
+  toolUsageReset: 'Repor',
+  toolUsageHint: 'Os tokens são uma estimativa (caracteres ÷ 4). Uma ferramenta que o Claude nunca chama continua a custar um pouco em cada pedido, porque a descrição é sempre enviada.',
 
   // Verification after edits
   verifyMenu: 'Verificação',

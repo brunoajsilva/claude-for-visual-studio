@@ -171,7 +171,7 @@
     if (name === 'TodoWrite') return 'list';
     if (/^mcp__visualstudio__/.test(name)) {
       const n = name.slice(19);
-      return { get_diagnostics: 'bug', build: 'tool', run_tests: 'check', get_debug_state: 'bug', debug_evaluate: 'bug' }[n] || 'search';
+      return { get_diagnostics: 'bug', build: 'tool', run_tests: 'check', get_debug_state: 'bug', debug_evaluate: 'bug', get_solution_structure: 'list' }[n] || 'search';
     }
     return { read: 'file', edit: 'pencil', run: 'terminal', web: 'globe', agent: 'agents', mcp: 'tool', other: 'tool' }[U.toolKind(name)];
   };
@@ -210,7 +210,7 @@
         return location ? input.name + CV.t.inPath(location) : input.name;
       }
       case 'mcp__visualstudio__get_diagnostics': return input.file ? rel(input.file) : CV.t.errorList;
-      case 'mcp__visualstudio__build': return input.project || CV.t.solution;
+      case 'mcp__visualstudio__build': case 'mcp__visualstudio__get_solution_structure': return input.project || CV.t.solution;
       case 'mcp__visualstudio__run_tests': return input.filter || input.project || CV.t.allTests;
       case 'mcp__visualstudio__debug_evaluate': return input.expression || '';
       case 'mcp__visualstudio__get_debug_state': return '';

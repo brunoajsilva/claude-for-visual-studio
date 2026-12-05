@@ -83,6 +83,7 @@ namespace ClaudeForVisualStudio.Bridge
 
             _disposed = true;
             _disposal.Cancel();
+            ToolUsageStore.Flush();
             _webView.WebMessageReceived -= OnWebMessageReceived;
             EditorService.Instance.ContextChanged -= OnEditorContextChanged;
             ThemeService.Changed -= OnThemeChanged;
@@ -189,6 +190,8 @@ namespace ClaudeForVisualStudio.Bridge
                 ["skillsRemove"] = m => OffThread(() => SkillService.Remove((string)m["scope"], (string)m["name"], (bool?)m["enabled"] ?? true, Cwd(m))),
 
                 // Visual Studio tools (MCP server) and debugger
+                ["toolUsage"] = m => OffThread(() => ToolUsageStore.Snapshot()),
+                ["toolUsageReset"] = m => CompleteAsync(() => ToolUsageStore.Reset()),
                 ["ide"] = async m => (await IdeToolDispatcher.CallAsync((string)m["tool"], m["args"] as JObject, Cwd(m), _disposal.Token)).ToJson(),
                 ["debugState"] = async m =>
                 {

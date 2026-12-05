@@ -302,11 +302,23 @@
       this.renderUsage();
       pop.focus();
       if (this.session) this.session.refreshUsage();
+      this.loadToolUsage();
       setTimeout(() => {
         this._usageClose = (e) => { if (!pop.contains(e.target) && !e.target.closest('.meter')) this.closeUsage(); };
         document.addEventListener('mousedown', this._usageClose);
       });
       pop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.closeUsage(); this.input.focus(); } });
+    }
+
+    // Counters of the Visual Studio tools (calls, errors, text returned), kept by the host across sessions.
+    async loadToolUsage() {
+      try { this._toolUsage = await CV.host.request('toolUsage', {}); } catch { this._toolUsage = null; }
+      if (this._usagePop) this.renderUsage();
+    }
+
+    async resetToolUsage() {
+      try { await CV.host.request('toolUsageReset', {}); } catch {}
+      return this.loadToolUsage();
     }
 
     closeUsage() {
@@ -377,6 +389,27 @@
             w.resets_at ? el('div.limit-reset', CV.t.resetsAt(fmtWhen(w.resets_at))) : null));
         }
         pop.append(lim);
+      }
+
+      // Visual Studio tools: every tool is listed, including the ones Claude never calls.
+      const tu = this._toolUsage;
+      if (tu && tu.tools && CV.ideTools) {
+        const rows = CV.ideTools.tools
+          .map((t, i) => ({ i, label: CV.t.toolLabels[CV.ideTools.prefix + t.name] || t.name, u: tu.tools[t.name] || {} }))
+          .sort((a, b) => (b.u.calls || 0) - (a.u.calls || 0) || a.i - b.i);
+        const since = new Date(tu.since);
+        const sec = el('section.up-sec', el('div.up-head', el('h3', CV.t.toolUsageTitle(isNaN(since) ? '' : since.toLocaleDateString())),
+          el('button.link-btn', { onclick: () => this.resetToolUsage() }, CV.t.toolUsageReset)));
+        const tbl = el('table.models', el('thead', el('tr', el('th', CV.t.toolUsageTool), el('th', CV.t.toolUsageCalls), el('th', CV.t.toolUsageErrors), el('th', CV.t.toolUsageReturned))));
+        const tb = el('tbody');
+        for (const r of rows) {
+          const calls = r.u.calls || 0;
+          tb.append(el('tr', el('td', r.label), el('td', String(calls)), el('td', r.u.errors ? String(r.u.errors) : '—'),
+            el('td', calls ? '≈ ' + fmtTokens(Math.round((r.u.resultChars || 0) / 4)) : '—')));
+        }
+        tbl.append(tb);
+        sec.append(el('div.models-wrap', tbl), el('p.up-hint', CV.t.toolUsageHint));
+        pop.append(sec);
       }
     }
 

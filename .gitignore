@@ -51,6 +51,7 @@ __pycache__/
 
 # Claude Code local state
 .claude/settings.local.json
+.claude/plans/
 
 # OS
 .DS_Store

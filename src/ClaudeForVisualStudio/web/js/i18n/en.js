@@ -135,6 +135,7 @@ CV.i18n.register('en', {
     mcp__visualstudio__find_callers: 'Callers', mcp__visualstudio__find_implementations: 'Implementations',
     mcp__visualstudio__build: 'Build', mcp__visualstudio__run_tests: 'Tests',
     mcp__visualstudio__get_debug_state: 'Debugger', mcp__visualstudio__debug_evaluate: 'Evaluate',
+    mcp__visualstudio__get_solution_structure: 'Solution',
   },
   inPath: (path) => ` in ${path}`,
   solution: 'solution',
@@ -210,6 +211,13 @@ CV.i18n.register('en', {
   atTime: (time) => `at ${time}`,
   onDayAtTime: (day, time) => `${day} at ${time}`,
   usageNoData: 'Details appear after the first response.',
+  toolUsageTitle: (since) => `Visual Studio tools${since ? ' since ' + since : ''}`,
+  toolUsageTool: 'Tool',
+  toolUsageCalls: 'Calls',
+  toolUsageErrors: 'Errors',
+  toolUsageReturned: 'Returned',
+  toolUsageReset: 'Reset',
+  toolUsageHint: 'Tokens are an estimate (characters ÷ 4). A tool Claude never calls still costs a little in every request, because its description is always sent.',
 
   // Verification after edits
   verifyMenu: 'Verification',

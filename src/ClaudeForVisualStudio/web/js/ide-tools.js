@@ -13,6 +13,18 @@
 
   const TOOLS = [
     {
+      name: 'get_solution_structure',
+      description: 'The loaded solution as Visual Studio sees it: projects with language, output kind, target frameworks, project references and NuGet packages with the resolved versions, plus the startup project and the active configuration. Use it before adding code that depends on a framework or package version, or to learn how projects depend on each other, instead of reading .csproj and .props files.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          project: { type: 'string', description: 'Optional project name: details for that project only.' },
+          packages: { type: 'boolean', description: 'Include NuGet packages (default true).' },
+        },
+      },
+      readOnly: true,
+    },
+    {
       name: 'get_diagnostics',
       description: 'Compiler errors and warnings from Visual Studio. With "file", runs the C#/VB compiler on that file right now (no build needed) — use it after editing a file to check it compiles. Without "file", returns the Error List (last build + IntelliSense).',
       inputSchema: { type: 'object', properties: { file: { type: 'string', description: 'Optional file to analyse.' }, severity: { type: 'string', enum: ['error', 'all'], description: 'Default "all" (errors and warnings).' } } },
@@ -106,7 +118,7 @@
             protocolVersion: (msg.params && msg.params.protocolVersion) || '2025-06-18',
             capabilities: { tools: {} },
             serverInfo: { name: SERVER, version: '1.0.0' },
-            instructions: 'Tools backed by the running Visual Studio instance. For C#/VB code, prefer find_symbol, go_to_definition, find_references and find_callers over grep: they are exact. After editing C# files, check them with get_diagnostics (file) or build. When the user is debugging, get_debug_state shows the exception, call stack and locals.',
+            instructions: 'Tools backed by the running Visual Studio instance. For C#/VB code, prefer find_symbol, go_to_definition, find_references and find_callers over grep: they are exact. After editing C# files, check them with get_diagnostics (file) or build. When the user is debugging, get_debug_state shows the exception, call stack and locals. Call get_solution_structure once before relying on project, framework or package details.',
           });
         case 'tools/list':
           return ok({ tools: TOOLS.map(({ name, description, inputSchema, readOnly }) => ({ name, description, inputSchema, annotations: { readOnlyHint: !!readOnly } })) });

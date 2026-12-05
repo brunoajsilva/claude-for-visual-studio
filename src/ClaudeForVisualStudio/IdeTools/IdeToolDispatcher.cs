@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,11 +18,21 @@ namespace ClaudeForVisualStudio.IdeTools
     {
         public static async Task<IdeToolResult> CallAsync(string tool, JObject arguments, string workingDirectory, CancellationToken cancellationToken)
         {
+            var timer = Stopwatch.StartNew();
+            var result = await ExecuteAsync(tool, arguments, workingDirectory, cancellationToken);
+            ToolUsageStore.Record(tool, timer.ElapsedMilliseconds, result.IsError, result.Text?.Length ?? 0);
+            return result;
+        }
+
+        private static async Task<IdeToolResult> ExecuteAsync(string tool, JObject arguments, string workingDirectory, CancellationToken cancellationToken)
+        {
             var args = new ToolArguments(arguments);
             try
             {
                 switch (tool)
                 {
+                    case "get_solution_structure":
+                        return IdeToolResult.Success(await SolutionStructure.DescribeAsync(args.String("project"), args.Bool("packages", true), cancellationToken));
                     case "get_diagnostics":
                         return await GetDiagnosticsAsync(args.String("file"), args.String("severity") != "error", cancellationToken);
                     case "find_symbol":
@@ -111,6 +122,17 @@ namespace ClaudeForVisualStudio.IdeTools
             }
 
             public string String(string name) => (string)_arguments[name];
+
+            public bool Bool(string name, bool defaultValue)
+            {
+                var token = _arguments[name];
+                if (token == null || token.Type == JTokenType.Null)
+                {
+                    return defaultValue;
+                }
+
+                return token.Type == JTokenType.Boolean ? (bool)token : bool.TryParse((string)token, out var value) ? value : defaultValue;
+            }
 
             public int Int(string name)
             {

@@ -16,7 +16,7 @@ It runs the Claude Code CLI already installed on your machine and gives it a nat
 - **Approvals**: every edit and command can be allowed once, allowed for the session or denied with a note. Permission modes: ask, accept edits, plan, and (opt-in) don't ask.
 - **Diffs in Visual Studio**: proposed edits open in the native diff viewer; the editor reloads files as soon as Claude changes them.
 - **Parallel agents**: each subagent gets its own colour and lane with a live timeline of tool calls, tokens and duration. The Agents panel shows them side by side and a drawer shows each agent's full transcript.
-- **Visual Studio tools for Claude**: `find_symbol`, `go_to_definition`, `find_references`, `find_callers`, `find_implementations`, `get_diagnostics`, `build`, `run_tests`, `get_debug_state`, `debug_evaluate`.
+- **Visual Studio tools for Claude**: Claude can ask Visual Studio itself: the compiler, the Roslyn code model, the build, the tests and the debugger. See [Visual Studio tools for Claude](#visual-studio-tools-for-claude).
 - **Build and test loop**: after Claude edits code, the extension can build and run tests, and send failures back to Claude automatically (up to two attempts).
 - **Quick Actions (`Ctrl+.`)**: on an error or warning squiggle, *Fix with Claude* and *Explain with Claude*; on a selection, *Explain*, *Write tests* and *Ask Claude about this*. Works in any language that shows squiggles.
 - **Notifications**: when Claude finishes a long task, asks for approval or has a question while you are elsewhere, the taskbar button flashes, Windows shows a notification and a hidden Claude tab gets a dot (●). Click the notification to go back.
@@ -29,6 +29,29 @@ It runs the Claude Code CLI already installed on your machine and gives it a nat
 | Agents panel | Build loop | Commit and pull request |
 |---|---|---|
 | ![Agents panel](docs/agents-panel.png) | ![Build loop](docs/build-loop.png) | ![Commit and PR](docs/commit-pr.png) |
+
+## Visual Studio tools for Claude
+
+Claude Code on its own sees your code as text: it reads files, searches with grep and runs commands in a shell. Inside Visual Studio it can do better, because the IDE already knows the code: the compiler, the Roslyn code model of the whole solution, the build with your active configuration, the tests and the debugger. The extension gives Claude these as tools, so it can answer with the same precision as *Go To Definition* or *Find All References*, check that its edits compile before telling you it is done, and look at a paused program instead of guessing.
+
+| Tool | What it does | Why it beats text search or the shell | Asks first |
+|---|---|---|---|
+| `get_diagnostics` | Errors and warnings. With a file, compiles that file right now; without one, returns the Error List. | Claude checks that an edit compiles in seconds, without a full build. | No |
+| `find_symbol` | Finds types and members by name, including partial names and camel-case abbreviations (`OrdSvc`). | Only declarations: no hits in comments, strings or unrelated names. | No |
+| `go_to_definition` | Opens the declaration of a symbol, with its code. | Resolves overloads, extension methods and partial classes; for library types, names the assembly and shows the XML docs. | No |
+| `find_references` | Every reference to a symbol across the solution, grouped by file. | Exact: a method called `Save` is not confused with every other `Save`. | No |
+| `find_callers` | The members that call a method, property or constructor. | Follows calls made through interfaces and overrides, which text search misses. | No |
+| `find_implementations` | Implementations of an interface, overrides of a virtual member, derived classes. | Shows what really runs behind an abstraction before Claude changes it. | No |
+| `build` | Builds the solution or one project inside Visual Studio and returns the errors. | Same configuration, platform and tooling as your own build, not a shell `dotnet build` that may differ. | No |
+| `run_tests` | Runs tests (all, one project or a filter) and returns counts plus the message and stack trace of each failure. | A short, structured result instead of pages of console output. | Yes |
+| `get_debug_state` | When the debugger is paused: the exception, the call stack and the local variables. | Claude sees the real state of the program at the failure, not only the code. | No |
+| `debug_evaluate` | Evaluates an expression in the paused frame, like the Watch window. | Confirms a hypothesis ("is `order.Lines` empty here?") instead of assuming. | Yes |
+
+**How it works.** The tools are an MCP server inside the extension, with no extra process or port: the CLI sends the calls to the Claude window, and Visual Studio runs them. Read-only tools (and `build`) run without a prompt; `run_tests` and `debug_evaluate` can run your code, so they ask first like any other action. Roslyn tools cover C# and Visual Basic; for other languages Claude uses its own file and search tools.
+
+![Claude using find_references](docs/vs-tools.png)
+
+The tools work together with the rest of the extension: after Claude edits code, the [build and test loop](#features) uses `build` and `run_tests` to verify the change, and *Explain Exception with Claude* hands the `get_debug_state` snapshot to Claude when the debugger stops.
 
 ## Requirements
 

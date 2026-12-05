@@ -92,6 +92,12 @@ public class OrderService
       }
       case 'find_references':
         return { isError: false, text: '4 reference(s) to Contoso.Shop.Core.Services.OrderService.CalculateTotal(Order) (defined in Contoso.Shop.Core/Services/OrderService.cs:11)\nContoso.Shop.Api/Controllers/OrdersController.cs\n  42: var total = _orders.CalculateTotal(order);\n  77: return Ok(_orders.CalculateTotal(order));\nContoso.Shop.Tests/OrderServiceTests.cs\n  18: var total = sut.CalculateTotal(order);\n  31: Assert.Equal(10.01m, sut.CalculateTotal(order));' };
+      case 'get_solution_structure':
+        return { isError: false, text: 'Solution Contoso.Shop (Debug|Any CPU), startup project: Contoso.Shop.Api\n5 projects:\n\n' +
+          'Contoso.Shop.Api  (C#, Exe, net8.0)  Contoso.Shop.Api/Contoso.Shop.Api.csproj\n  references: Contoso.Shop.Core, Contoso.Shop.Infrastructure\n  packages: Microsoft.AspNetCore.OpenApi 8.0.11, Swashbuckle.AspNetCore 6.9.0\n\n' +
+          'Contoso.Shop.Core  (C#, Library, net8.0; netstandard2.0)  Contoso.Shop.Core/Contoso.Shop.Core.csproj\n  references: none\n  packages: none\n\n' +
+          'Contoso.Shop.Infrastructure  (C#, Library, net8.0)  Contoso.Shop.Infrastructure/Contoso.Shop.Infrastructure.csproj\n  references: Contoso.Shop.Core\n  packages: Azure.Messaging.ServiceBus 7.18.2, Dapper 2.1.35\n\n' +
+          'Contoso.Shop.Tests  (C#, Library, net8.0)  Contoso.Shop.Tests/Contoso.Shop.Tests.csproj\n  references: Contoso.Shop.Core\n  packages: xunit 2.9.2, Moq 4.20.72\n' };
       case 'get_debug_state':
         return { isError: false, text: 'Debugger paused (unhandled exception).\nException: System.NullReferenceException' };
       default:
@@ -108,6 +114,18 @@ public class OrderService
     switch (m.type) {
       case 'ide':
         return later(tool_delay(m.tool), () => reply(m.id, ideTool(m.tool, m.args)));
+      case 'toolUsage':
+        return reply(m.id, { since: new Date(Date.now() - 14 * 864e5).toISOString(), tools: {
+          find_symbol: { calls: 31, errors: 0, totalMs: 9200, resultChars: 41200 },
+          find_references: { calls: 18, errors: 1, totalMs: 7100, resultChars: 52800 },
+          build: { calls: 14, errors: 6, totalMs: 154000, resultChars: 9800 },
+          get_diagnostics: { calls: 9, errors: 0, totalMs: 4300, resultChars: 6100 },
+          go_to_definition: { calls: 7, errors: 0, totalMs: 2100, resultChars: 11900 },
+          run_tests: { calls: 3, errors: 1, totalMs: 61000, resultChars: 4300 },
+          get_debug_state: { calls: 1, errors: 0, totalMs: 300, resultChars: 2900 },
+        } });
+      case 'toolUsageReset':
+        return reply(m.id, null);
       case 'debugState':
         return reply(m.id, exceptionState);
       case 'gitStatus':

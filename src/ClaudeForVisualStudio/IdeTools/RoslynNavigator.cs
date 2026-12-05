@@ -265,7 +265,7 @@ namespace ClaudeForVisualStudio.IdeTools
             return text.ToString();
         }
 
-        private static async Task<(Solution Solution, string Root)> GetSolutionAsync()
+        internal static async Task<(Solution Solution, string Root)> GetSolutionAsync()
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             var componentModel = (IComponentModel)Package.GetGlobalService(typeof(SComponentModel));
