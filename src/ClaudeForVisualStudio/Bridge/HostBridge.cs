@@ -174,6 +174,21 @@ namespace ClaudeForVisualStudio.Bridge
                 },
                 ["openExternal"] = m => CompleteAsync(() => WorkspaceService.OpenExternal((string)m["url"])),
 
+                // Updates: the feed check runs off the UI thread; installing goes through Visual Studio.
+                ["updateCheck"] = async m => Options.CheckForUpdates ? await UpdateService.CheckAsync(_disposal.Token) : new JObject(),
+                ["updateOpen"] = async m =>
+                {
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                    UpdateService.OpenManageExtensions();
+                    return null;
+                },
+                ["restartVisualStudio"] = async m =>
+                {
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                    UpdateService.Restart();
+                    return null;
+                },
+
                 // Workspace
                 ["searchFiles"] = SearchFilesAsync,
                 ["listHistory"] = async m => await Task.Run(() => SessionHistoryService.List(Cwd(m))),
@@ -299,6 +314,7 @@ namespace ClaudeForVisualStudio.Bridge
                     ["budgetDaily"] = stored["budgetDaily"],
                     ["budgetMonthly"] = stored["budgetMonthly"],
                     ["spend"] = stored["spend"],
+                    ["updateSkip"] = stored["updateSkip"],
                 },
             };
         }
