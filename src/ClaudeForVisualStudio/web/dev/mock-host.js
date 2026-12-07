@@ -208,6 +208,14 @@ public class OrderService
         ] });
       case 'createWorktree':
         return reply(m.id, { path: ROOT + '-wt\\claude-' + Math.random().toString(36).slice(2, 6), branch: 'claude/' + ['otimizar-queries', 'testes-pricing', 'refactor-auth'][Math.floor(Math.random() * 3)] });
+      case 'updateCheck':
+        // ?update=1 pretends the feed has a newer release.
+        return reply(m.id, params.get('update')
+          ? { installed: '1.1.20', latest: '1.2.21', releaseUrl: 'https://github.com/brunoajsilva/claude-for-visual-studio/releases/tag/v1.2.21' }
+          : { installed: '1.1.20' });
+      case 'updateOpen': case 'restartVisualStudio':
+        console.log('[mock host]', m.type);
+        return reply(m.id, null);
       case 'openFile': case 'openDiff': case 'openExternal': case 'insertText': case 'saveSettings': case 'copy': case 'attention': case 'statusBar':
         console.log('[mock host]', m.type, m);
         if (m.id) reply(m.id, true);

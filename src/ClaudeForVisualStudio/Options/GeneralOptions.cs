@@ -55,5 +55,10 @@ namespace ClaudeForVisualStudio.Options
         [DisplayName("Draw the page inside the Visual Studio layout")]
         [Description("Renders the Claude window as part of Visual Studio's layout, so windows that slide or pop over it (an auto-hidden Solution Explorer, menus, tooltips) appear on top as they should. Turn off if scrolling feels slow: the page then becomes a native window that always covers whatever slides over it. Visual Studio versions that ship a WebView2 SDK older than 1.0.2646 always use the native window. Takes effect after restarting Visual Studio.")]
         public bool UseCompositionRendering { get; set; } = true;
+
+        [Category("Updates")]
+        [DisplayName("Check for updates")]
+        [Description("When the Claude window opens (and every few hours while it is open), checks the extension's update feed on GitHub Pages and shows a banner when a newer version is available. Only the feed is downloaded; nothing is sent. Visual Studio's own update check (Extensions > Manage Extensions > Updates) works either way.")]
+        public bool CheckForUpdates { get; set; } = true;
     }
 }

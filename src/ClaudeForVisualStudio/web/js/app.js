@@ -30,6 +30,7 @@
         el('button.icon-btn', { title: CV.t.cxButton, 'aria-label': CV.t.cxButton, onclick: () => CV.contextDialog(this) }, icon('book')),
         el('button.icon-btn', { title: CV.t.history, onclick: () => this.openHistory() }, icon('history'))
       );
+      this.updateBar = el('div.update-bar', { hidden: true, role: 'status' });
       this.attention = el('div.attention', { hidden: true });
       this.main = el('main.views');
       this.chatHost = el('div.chat-host');
@@ -41,7 +42,7 @@
       this.strip = new CV.overview.Strip(this);
       this.composer = new CV.Composer(this);
       this.toastEl = el('div.toast', { role: 'status', hidden: true });
-      this.root.append(this.header, this.attention, this.strip.root, this.main, this.composer.root, this.toastEl);
+      this.root.append(this.header, this.updateBar, this.attention, this.strip.root, this.main, this.composer.root, this.toastEl);
 
       this.wireHost();
       this.setView('chat');
@@ -64,9 +65,61 @@
       this.editorContext = init.editorContext || null;
       this.gateway = init.gateway || null; // { host, discovery } when Claude Code runs through an LLM gateway
       if (init.debugException) this.debugState = init.debugException;
+      this.checkUpdate();
+      setInterval(() => this.checkUpdate(), 6 * 3600 * 1000);
       if (!init.cliFound) { this.showCliMissing(init); return; }
       this.newSession();
       this.refreshContextInfo();
+    }
+
+    // ---------- Extension update ----------
+    /** Asks the host whether the update feed has a newer version; shows the banner unless that version was skipped. */
+    async checkUpdate() {
+      let r;
+      try { r = await CV.host.request('updateCheck', {}, 30000); } catch (e) { return; }
+      if (!r || !r.latest || r.latest === this.settings.updateSkip || this.update || this._updateHidden) return;
+      this.update = { version: r.latest, releaseUrl: r.releaseUrl, state: 'available' };
+      this.renderUpdate();
+    }
+
+    renderUpdate() {
+      const bar = this.updateBar, u = this.update;
+      bar.hidden = !u;
+      if (!u) return;
+      const { el, icon } = CV.util;
+      const btn = (cls, label, onclick) => el('button.btn.btn-small' + cls, { onclick }, label);
+      const close = el('button.icon-btn', { title: CV.t.updClose, 'aria-label': CV.t.updClose, onclick: () => { this._updateHidden = true; this.update = null; this.renderUpdate(); } }, icon('close'));
+      const actions = u.state === 'available'
+        ? [btn('.btn-primary', CV.t.updUpdate, () => this.openUpdate()),
+          u.releaseUrl ? btn('.btn-ghost', CV.t.updWhatsNew, () => CV.host.send('openExternal', { url: u.releaseUrl })) : null,
+          btn('.btn-ghost', CV.t.updSkip, () => { this.settings.updateSkip = u.version; this.saveSettings(); this.update = null; this.renderUpdate(); })]
+        : [btn('.btn-primary', CV.t.updRestart, () => this.restartForUpdate())];
+      bar.replaceChildren(
+        el('span.update-dot'),
+        el('span.update-text', {}, u.state === 'available' ? CV.t.updAvailable(u.version) : CV.t.updOpened(u.version)),
+        ...actions.filter(Boolean),
+        close
+      );
+    }
+
+    async openUpdate() {
+      try {
+        await CV.host.request('updateOpen', {});
+        this.update.state = 'opened';
+        this.renderUpdate();
+      } catch (e) {
+        this.toast(CV.t.updOpenFailed(e.message));
+      }
+    }
+
+    async restartForUpdate() {
+      const busy = this.sessions.some((s) => s.status === 'busy' || s.status === 'waiting');
+      if (!confirm(busy ? CV.t.updRestartBusy : CV.t.updRestartConfirm)) return;
+      try {
+        await CV.host.request('restartVisualStudio', {});
+      } catch (e) {
+        this.toast(CV.t.updRestartFailed(e.message));
+      }
     }
 
     // ---------- Extra context (Context panel) ----------

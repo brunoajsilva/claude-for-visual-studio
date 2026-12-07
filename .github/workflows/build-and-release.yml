@@ -154,6 +154,9 @@ jobs:
           # Installed copies read the feed URL from Gallery.pkgdef; fail loudly if it points elsewhere (e.g. in a fork).
           grep -q "\"${site}/feed.xml\"" src/ClaudeForVisualStudio/Gallery.pkgdef \
             || { echo "::error file=src/ClaudeForVisualStudio/Gallery.pkgdef::Feed URL must be ${site}/feed.xml"; exit 1; }
+          # The update banner reads the same feed.
+          grep -q "\"${site}/feed.xml\"" src/ClaudeForVisualStudio/Services/UpdateService.cs \
+            || { echo "::error file=src/ClaudeForVisualStudio/Services/UpdateService.cs::FeedUrl must be ${site}/feed.xml"; exit 1; }
 
           mkdir -p site
           cp src/ClaudeForVisualStudio/Resources/Icon.png site/icon.png

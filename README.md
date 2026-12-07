@@ -88,7 +88,9 @@ The tools work together with the rest of the extension: after Claude edits code,
 
 The extension registers its own update feed (published to GitHub Pages on every release), so after the first install Visual Studio offers new versions like any Marketplace extension: under **Extensions > Manage Extensions > Updates**, or automatically if automatic updates are on. The feed also appears as a gallery named *Claude Code for Visual Studio* in **Tools > Options > Environment > Extensions**.
 
-Settings live in **Tools > Options > Claude Code > General**: CLI path, extra CLI arguments, listing the models of an LLM gateway (proxy), initial permission mode, whether "Don't ask" mode is allowed, worktree folder, WebView developer tools, Windows notifications, Claude in Quick Actions and whether the page is drawn inside the Visual Studio layout (on by default, so auto-hidden panels and menus show over the Claude window instead of behind it).
+The Claude window also checks the feed when it opens (and every few hours) and shows a banner when a newer version is out: **Update** opens Manage Extensions, where Visual Studio downloads and schedules it, and **Restart Visual Studio** installs it. **Skip this version** hides that version for good; **Tools > Options > Claude Code > Check for updates** turns the check off.
+
+Settings live in **Tools > Options > Claude Code > General**: CLI path, extra CLI arguments, listing the models of an LLM gateway (proxy), the update check, initial permission mode, whether "Don't ask" mode is allowed, worktree folder, WebView developer tools, Windows notifications, Claude in Quick Actions and whether the page is drawn inside the Visual Studio layout (on by default, so auto-hidden panels and menus show over the Claude window instead of behind it).
 
 ## Commands
 
@@ -115,7 +117,7 @@ The installer is written to `src/ClaudeForVisualStudio/bin/Release/ClaudeForVisu
 
 ### Working on the web UI without Visual Studio
 
-The UI is plain HTML, CSS and JavaScript under `src/ClaudeForVisualStudio/web`. Open `web/dev/dev.html` in any browser: a mock host simulates Visual Studio and a scripted Claude session, including parallel agents, permission requests, the build loop, the debugger and the commit dialog. Query parameters: `lang=en|pt-PT`, `theme=dark|light`, `speed=2`, `exc=1`, `plan=1`, `overview=1`, `gateway=1`, `nocache=1`.
+The UI is plain HTML, CSS and JavaScript under `src/ClaudeForVisualStudio/web`. Open `web/dev/dev.html` in any browser: a mock host simulates Visual Studio and a scripted Claude session, including parallel agents, permission requests, the build loop, the debugger and the commit dialog. Query parameters: `lang=en|pt-PT`, `theme=dark|light`, `speed=2`, `exc=1`, `plan=1`, `overview=1`, `gateway=1`, `nocache=1`, `update=1`.
 
 ```bash
 node tools/check-i18n.mjs          # both languages define the same keys

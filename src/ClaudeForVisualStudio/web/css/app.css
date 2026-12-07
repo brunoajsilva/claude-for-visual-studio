@@ -210,6 +210,14 @@ button:disabled { cursor: default; opacity: .45; }
 .attention-item .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 .attention-item span:nth-child(2) { flex: 1; }
 
+.update-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; flex: none; padding: 5px 8px 5px 12px; font-size: var(--fs-small);
+  background: color-mix(in oklab, var(--accent) 14%, var(--bg)); color: var(--fg); border-bottom: 1px solid var(--line-soft);
+}
+.update-bar[hidden] { display: none; }
+.update-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+.update-text { flex: 1 1 180px; min-width: 0; }
+
 /* ---------- Conversation ---------- */
 .views { flex: 1 1 auto; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .chat-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }

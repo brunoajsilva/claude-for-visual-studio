@@ -84,6 +84,7 @@
     <Compile Include="Services\SessionHistoryService.cs" />
     <Compile Include="Services\SettingsStore.cs" />
     <Compile Include="Services\SkillService.cs" />
+    <Compile Include="Services\UpdateService.cs" />
     <Compile Include="Services\WorkspaceService.cs" />
     <Compile Include="QuickActions\ClaudeSuggestedAction.cs" />
     <Compile Include="QuickActions\ClaudeSuggestedActionsSource.cs" />
@@ -134,6 +135,7 @@
     <Reference Include="System.Drawing" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Net.Http" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xaml" />
     <Reference Include="System.Xml" />

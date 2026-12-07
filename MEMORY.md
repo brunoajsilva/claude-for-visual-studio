@@ -40,6 +40,9 @@ The host passes `?lang=` from `CultureInfo.CurrentUICulture` (Portuguese → `pt
 **Updates through a self-hosted gallery feed.**
 `Gallery.pkgdef` registers `https://brunoajsilva.github.io/claude-for-visual-studio/feed.xml` under `ExtensionManager\Repositories` when the extension is installed. The release workflow regenerates that Atom feed (`tools/make-gallery-feed.mjs`) and deploys it to GitHub Pages, pointing at the release's `.vsix`. Visual Studio then treats new releases as updates, with no Marketplace account. The workflow fails if the URL in `Gallery.pkgdef` does not match the repository's Pages URL (forks must change it). Copies installed before this change do not have the feed and need one manual install of a newer release.
 
+**Update banner reads the same feed; Visual Studio installs.**
+`Services/UpdateService.cs` fetches the feed (at most every 6 hours, only while the Claude window is open) and compares its `<Version>` with the `extension.vsixmanifest` next to the DLL, which CI stamps. The banner's **Update** opens Manage Extensions instead of running `VSIXInstaller.exe` itself: Visual Studio already lists the update from the feed, checks the package and schedules the install, so there is less to get wrong (installer path, instance ids, the close-VS dialog). **Restart** uses `IVsShell4.Restart`. A deploy failure on a re-run once came from two artifacts named `github-pages` in the same run; the workflow now names it per attempt.
+
 **Distribution.**
 GitHub Releases first. The Visual Studio Marketplace is possible later (MIT licence, publisher account needed); the extension must stay clearly labelled unofficial and must not use Anthropic branding.
 
@@ -77,6 +80,7 @@ Sits beside the Agents view, which keeps the full lanes and drawer. Everything c
 ## Open items
 
 - Overview, not yet verified on Windows or in a long real session (the web side was tested in `dev.html`; the C# was not compiled): that CI builds; that the status bar text appears and does not hide build messages; that budgets and spend survive restarting VS; that `Ctrl+Shift+O` reaches the page; that a renewed 1 h cache is still warm after the original hour; that ScheduleWakeup and Cron jobs actually fire in stream-json mode.
+- Update banner, not yet verified in Visual Studio: that `Extensions.ManageExtensions` opens the dialog in 17.x and 18.x, that `IVsShell4.Restart` installs the scheduled update, and that the feed fetch works behind corporate proxies.
 
 - Tool usage, `get_solution_structure` and `get_type_info`, not yet verified on Windows (the web side and canned outputs were tested in `dev.html`; the C# was only syntax-checked, never compiled): that CI builds; the usage table counts calls and survives restarting VS; `get_solution_structure` on a solution with an SDK-style project, a multi-target project, a `packages.config` project and an unrestored one (no `project.assets.json`); that the active configuration and startup project match the toolbar; `get_type_info` on `ServiceBusProcessor`-like NuGet types (version equals the one in `project.assets.json`), on a framework type (`List<T>`, `Task`), on a source type and by `file`+`line`; that XML docs appear when the package ships its `.xml`; ambiguous short names (`Timer`) list candidates.
 
