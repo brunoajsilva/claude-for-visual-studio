@@ -50,6 +50,17 @@ async def run(b, lang, shoot):
     await pg.click('.meter'); await pg.wait_for_timeout(500)
     await snap(pg, 'usage.png')
 
+    pg = await page(1000, 900); watch(pg, 'overview')
+    await pg.goto(f'{BASE}?speed=2&plan=1&{q}'); await pg.wait_for_timeout(300)
+    await pg.fill('textarea.input', fix); await pg.keyboard.press('Enter')
+    await pg.wait_for_selector('.perm .btn-primary', timeout=20000)
+    await pg.evaluate('() => CV.app.newSession()'); await pg.wait_for_timeout(400)
+    await pg.click('.suggestion-agents:visible'); await pg.wait_for_timeout(2500)
+    await pg.click('.ov-toggle'); await pg.wait_for_selector('.ov-need', timeout=8000); await pg.wait_for_timeout(600)
+    await snap(pg, 'overview.png')
+    body = await pg.inner_text('body')
+    if 'undefined' in body: errs.append(f'{lang} overview: "undefined" in page text')
+
     pg = await page(); watch(pg, 'mcp')
     await pg.goto(f'{BASE}?speed=2&{q}'); await pg.wait_for_timeout(800)
     await pg.fill('textarea.input', refs); await pg.keyboard.press('Enter')

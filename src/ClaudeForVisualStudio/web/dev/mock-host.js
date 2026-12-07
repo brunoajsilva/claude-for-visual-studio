@@ -1,6 +1,6 @@
 // Mock host for developing the UI in a regular browser (open web/dev/dev.html).
 // Imitates the C# host and a "claude" process speaking stream-json, including parallel subagents.
-// Query parameters: speed=<multiplier>, theme=dark|light, lang=en|pt-PT, gateway=1 (proxy that lists models) | empty (proxy that lists none), pinned=1 (a pinned model ID without a proxy), modelfail=1 (the CLI refuses every model switch).
+// Query parameters: speed=<multiplier>, theme=dark|light, lang=en|pt-PT, gateway=1 (proxy that lists models) | empty (proxy that lists none), pinned=1 (a pinned model ID without a proxy), modelfail=1 (the CLI refuses every model switch), plan=1 (subscription limits), overview=1 (open the Overview), nocache=1 (a proxy that reports no cache use).
 (function () {
   const params = new URLSearchParams(location.search);
 
@@ -155,6 +155,7 @@ public class OrderService
       case 'gitRemoveWorktree':
         return later(400, () => reply(m.id, null));
       case 'hello':
+        if (params.get('overview')) later(600, () => toPage({ type: 'command', name: 'showOverview' }));
         if (params.get('exc')) later(2500, () => toPage({ type: 'debugException', state: exceptionState }));
         if (params.get('qa')) later(1500, () => toPage({ type: 'command', name: 'quickAction', arg: quickAction(params.get('qa')) }));
         if (window.__ctxMock && window.__ctxMock.scenario) later(900, () => toPage({ type: 'command', name: 'context', arg: window.__ctxMock.scenario === 'skills' ? 'skills' : undefined }));
@@ -207,7 +208,7 @@ public class OrderService
         ] });
       case 'createWorktree':
         return reply(m.id, { path: ROOT + '-wt\\claude-' + Math.random().toString(36).slice(2, 6), branch: 'claude/' + ['otimizar-queries', 'testes-pricing', 'refactor-auth'][Math.floor(Math.random() * 3)] });
-      case 'openFile': case 'openDiff': case 'openExternal': case 'insertText': case 'saveSettings': case 'copy': case 'attention':
+      case 'openFile': case 'openDiff': case 'openExternal': case 'insertText': case 'saveSettings': case 'copy': case 'attention': case 'statusBar':
         console.log('[mock host]', m.type, m);
         if (m.id) reply(m.id, true);
         return;
@@ -286,15 +287,19 @@ public class OrderService
           ];
           const total = cats.filter((c) => c.kind === 'used').reduce((n, c) => n + c.tokens, 0);
           cats.push({ id: 'free_space', name: 'Free space', tokens: 200000 - total - 33000, kind: 'free' });
-          return this.out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { categories: cats, totalTokens: total, maxTokens: 200000, rawMaxTokens: 200000, percentage: total / 2000, model: 'claude-sonnet-5-5' } } });
+          return this.out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { categories: cats, totalTokens: total, maxTokens: 200000, rawMaxTokens: 200000, autocompactSource: params.get('nocache') ? 'unknown-model' : 'model-default', percentage: total / 2000, model: 'claude-sonnet-5-5' } } });
         }
         if (r.subtype === 'get_usage') {
           return this.out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {
             session: { total_cost_usd: this.cost, total_api_duration_ms: Math.round(this.cost * 400000), total_duration_ms: 0, total_lines_added: Math.round(this.cost * 120), total_lines_removed: Math.round(this.cost * 40), model_usage: this.modelUsage() },
             subscription_type: params.get('plan') ? 'max' : null,
             rate_limits_available: !!params.get('plan'),
-            rate_limits: params.get('plan') ? { five_hour: { utilization: 42, resets_at: new Date(Date.now() + 2.5 * 3600e3).toISOString() }, seven_day: { utilization: 0.71, resets_at: new Date(Date.now() + 3 * 86400e3).toISOString() } } : null,
+            rate_limits: params.get('plan') ? { five_hour: { utilization: 42, resets_at: new Date(Date.now() + 2.5 * 3600e3).toISOString() }, seven_day: { utilization: 71, resets_at: new Date(Date.now() + 3 * 86400e3).toISOString() } } : null,
           } } });
+        }
+        if (r.subtype === 'side_question') {
+          this.cost += 0.002;
+          return this.later(500, () => this.out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { response: 'ok', synthetic: false } } }));
         }
         if (r.subtype === 'set_model') {
           if (params.get('modelfail')) return this.later(300, () => this.out({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'API error: 404 model not found · model not changed' } }));
@@ -329,6 +334,7 @@ public class OrderService
     modelUsage() {
       if (!this.cost) return {};
       const k = this.cost / 0.25;
+      if (params.get('nocache')) return { 'gw/claude-internal': { inputTokens: Math.round(90000 * k), outputTokens: Math.round(4200 * k), cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: this.cost, contextWindow: 200000, costBasis: 'unknown' } };
       return {
         'claude-sonnet-5-5': { inputTokens: Math.round(18000 * k), outputTokens: Math.round(4200 * k), cacheReadInputTokens: Math.round(160000 * k), cacheCreationInputTokens: Math.round(22000 * k), webSearchRequests: 1, costUSD: this.cost * 0.82, contextWindow: 200000, maxOutputTokens: 64000 },
         'claude-haiku-5-5': { inputTokens: Math.round(9000 * k), outputTokens: Math.round(1300 * k), cacheReadInputTokens: Math.round(40000 * k), cacheCreationInputTokens: Math.round(6000 * k), webSearchRequests: 0, costUSD: this.cost * 0.18, contextWindow: 200000, maxOutputTokens: 32000 },
@@ -350,7 +356,7 @@ public class OrderService
       t += 40;
       this.later(t, () => {
         this.out({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index } });
-        this.out({ type: 'assistant', parent_tool_use_id: null, message: { id: msgId, role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 4200, cache_read_input_tokens: 18000 + Math.floor(Math.random() * 9000) } } });
+        this.out({ type: 'assistant', parent_tool_use_id: null, message: { id: msgId, role: 'assistant', content: [{ type: 'text', text }], usage: params.get('nocache') ? { input_tokens: 31000 } : { input_tokens: 400, cache_read_input_tokens: 38000 + Math.floor(Math.random() * 9000), cache_creation_input_tokens: 900, cache_creation: { ephemeral_1h_input_tokens: 900, ephemeral_5m_input_tokens: 0 } } } });
         if (done) done();
       });
       return t;
@@ -379,7 +385,7 @@ public class OrderService
       this.later(at, () => this.out({ type: 'user', parent_tool_use_id: parent, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] } }));
     }
     finish(at, ms) {
-      this.later(at, () => { this.cost += 0.04 + Math.random() * 0.2; this.out({ type: 'result', subtype: 'success', is_error: false, duration_ms: ms, total_cost_usd: this.cost, result: 'ok', modelUsage: this.modelUsage() }); });
+      this.later(at, () => { this.cost += 0.04 + Math.random() * 0.2; if (params.get('plan')) this.out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows: { five_hour: { utilization: 0.42, resetsAt: Math.round(Date.now() / 1000 + 9000) }, seven_day: { utilization: 0.21, resetsAt: Math.round(Date.now() / 1000 + 3 * 86400) } } } }); this.out({ type: 'result', subtype: 'success', is_error: false, duration_ms: ms, total_cost_usd: this.cost, result: 'ok', modelUsage: this.modelUsage() }); });
     }
 
     editScenario(prompt) {

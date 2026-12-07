@@ -382,7 +382,7 @@
         for (const [key, label] of [['five_hour', CV.t.limit5h], ['seven_day', CV.t.limit7d]]) {
           const w = rl[key];
           if (!w || w.utilization == null) continue;
-          const p = pct(w.utilization);
+          const p = w.utilization_precise != null ? w.utilization_precise : w.utilization; // get_usage reports 0-100
           lim.append(el('div.limit',
             el('div.limit-top', el('span', label), el('span.limit-val', Math.round(p) + '%')),
             el('div.limit-bar.lvl-' + (p < 60 ? 'ok' : p < 85 ? 'warn' : 'high'), el('span', { style: { width: Math.min(100, p) + '%' } })),

@@ -1,4 +1,4 @@
-// Application shell: session tabs, views (conversation / agents), history and host events.
+// Application shell: session tabs, views (conversation / agents / overview), history and host events.
 (function () {
   const { el, icon, clear, truncate, fmtAgo } = CV.util;
 
@@ -19,12 +19,14 @@
       this.root = document.getElementById('app');
       this.tabs = el('div.tabs', { role: 'tablist' });
       this.agentsBtn = el('button.view-toggle', { onclick: () => this.toggleView(), title: CV.t.agents });
+      this.overviewBtn = el('button.view-toggle.ov-toggle', { onclick: () => this.setView(this.view === 'overview' ? 'chat' : 'overview'), title: CV.t.ovOpen });
       this.header = el('header.topbar',
         el('span.brand', CV.util.appMark(16)),
         this.tabs,
         el('button.icon-btn', { title: CV.t.newSession, onclick: (e) => this.openNewMenu(e.currentTarget) }, icon('plus')),
         el('span.spacer'),
         this.agentsBtn,
+        this.overviewBtn,
         el('button.icon-btn', { title: CV.t.cxButton, 'aria-label': CV.t.cxButton, onclick: () => CV.contextDialog(this) }, icon('book')),
         el('button.icon-btn', { title: CV.t.history, onclick: () => this.openHistory() }, icon('history'))
       );
@@ -34,9 +36,12 @@
       this.agentsView = new CV.agentsUI.View(this);
       this.main.append(this.chatHost);
       this.agentsView.mount(this.main);
+      this.overview = new CV.overview.View(this);
+      this.overview.mount(this.main);
+      this.strip = new CV.overview.Strip(this);
       this.composer = new CV.Composer(this);
       this.toastEl = el('div.toast', { role: 'status', hidden: true });
-      this.root.append(this.header, this.attention, this.main, this.composer.root, this.toastEl);
+      this.root.append(this.header, this.attention, this.strip.root, this.main, this.composer.root, this.toastEl);
 
       this.wireHost();
       this.setView('chat');
@@ -109,6 +114,7 @@
         case 'newWorktreeSession': return this.newWorktreeSession();
         case 'focus': this.setView('chat'); return this.composer.input.focus();
         case 'showAgents': return this.setView('agents');
+        case 'showOverview': return this.setView('overview');
         case 'history': return this.openHistory();
         case 'askAboutSelection':
           this.setView('chat');
@@ -183,13 +189,14 @@
     wireSession(s) {
       CV.devloop.attach(this, s);
       const isCur = () => this.current === s;
-      const agentsDirty = () => { this.agentsView.invalidate(); this.renderAgentsBtn(); };
+      const agentsDirty = () => { this.agentsView.invalidate(); this.renderAgentsBtn(); this.overviewDirty(); };
       s.on('status', () => { this.renderTabs(); this.renderAttention(); agentsDirty(); if (isCur()) this.composer.updateSend(); });
-      s.on('title', () => this.renderTabs());
+      s.on('title', () => { this.renderTabs(); this.overviewDirty(); });
       s.on('mode', () => isCur() && this.composer.renderMode());
       s.on('model', () => isCur() && this.composer.renderModel());
       s.on('init', () => { this.checkGatewayModels(s); if (isCur()) { this.composer.renderModel(); this.composer.renderMode(); } });
-      s.on('meta', () => isCur() && (this.composer.renderMeta(), this.composer.renderModel()));
+      s.on('meta', () => { if (isCur()) { this.composer.renderMeta(); this.composer.renderModel(); } this.overviewDirty(); });
+      s.on('spend', (usd) => CV.overview.addSpend(this, usd));
       s.on('permissions', () => { if (isCur()) this.composer.renderDock(); this.renderAttention(); agentsDirty(); });
       s.on('todos', () => isCur() && this.composer.renderTodos());
       s.on('turnEnd', (m, end) => { if (isCur()) this.composer.renderTodos(); this.notifyTurnEnd(s, end); });
@@ -232,6 +239,7 @@
       if (view) this.setView(view);
       const v = this.views.get(s.id);
       if (v) requestAnimationFrame(() => v.scroll());
+      this.strip.refresh();
     }
 
     closeSession(s) {
@@ -248,6 +256,12 @@
       else this.renderTabs();
       this.agentsView.invalidate();
       this.renderAgentsBtn();
+      this.overviewDirty();
+    }
+
+    overviewDirty() {
+      this.overview.invalidate();
+      this.strip.update();
     }
 
     // Sends a prompt on the user's behalf. A draft in the composer (text and images) is kept for later.
@@ -298,14 +312,28 @@
       this.chatHost.hidden = v !== 'chat';
       this.agentsView.root.hidden = v !== 'agents';
       this.agentsView.visible = v === 'agents';
+      this.overview.root.hidden = v !== 'overview';
+      this.overview.visible = v === 'overview';
       this.composer.root.hidden = v !== 'chat';
       this.root.dataset.view = v;
       if (v === 'agents') this.agentsView.render();
+      if (v === 'overview') this.overview.render();
+      this.strip.refresh();
       this.renderAgentsBtn();
+      this.renderOverviewBtn();
       this.renderAttention();
     }
 
     toggleView() { this.setView(this.view === 'agents' ? 'chat' : 'agents'); }
+
+    renderOverviewBtn() {
+      const b = this.overviewBtn;
+      const on = this.view === 'overview';
+      clear(b);
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+      b.append(icon(on ? 'chat' : 'gauge'), el('span.vt-label', on ? CV.t.conversation : CV.t.overview));
+    }
 
     renderAgentsBtn() {
       const b = this.agentsBtn;
@@ -343,7 +371,8 @@
     // Banner at the top when another session needs an answer.
     renderAttention() {
       clear(this.attention);
-      const waiting = this.sessions.filter((s) => s.status === 'waiting' && (s !== this.current || this.view !== 'chat'));
+      // The Overview lists them under "Needs you".
+      const waiting = this.view === 'overview' ? [] : this.sessions.filter((s) => s.status === 'waiting' && (s !== this.current || this.view !== 'chat'));
       this.attention.hidden = !waiting.length;
       for (const s of waiting) {
         this.attention.append(el('button.attention-item', { style: { '--h': String(s.hue) }, onclick: () => this.selectSession(s, 'chat') },
@@ -455,6 +484,7 @@
     onGlobalKey(e) {
       if (e.ctrlKey && e.key.toLowerCase() === 'n' && e.shiftKey) { e.preventDefault(); this.newSession(); }
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a') { e.preventDefault(); this.toggleView(); }
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); this.setView(this.view === 'overview' ? 'chat' : 'overview'); }
       if (e.ctrlKey && e.key === 'Tab' && this.sessions.length > 1) {
         e.preventDefault();
         const i = this.sessions.indexOf(this.current);
@@ -463,6 +493,9 @@
     }
 
     tick() {
+      CV.overview.heartbeat(this);
+      this.strip.update();
+      this.overview.tick();
       const live = this.sessions.some((s) => s.turnStart || [...s.agents.values()].some((a) => a.status === 'running'));
       if (!live) return;
       const v = this.current && this.views.get(this.current.id);

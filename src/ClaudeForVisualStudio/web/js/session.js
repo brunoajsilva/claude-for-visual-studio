@@ -11,6 +11,12 @@
     return /^async agent launched/i.test((t.result || '').trim());
   }
 
+  // Sent as a side question: it re-reads the conversation's prompt cache without adding to the conversation.
+  const KEEP_WARM_QUESTION = 'Reply with the single word: ok';
+  const HOUR_MS = 3600000;
+  const FIVE_MIN_MS = 300000;
+  const EDIT_TOOLS = /^(Edit|MultiEdit|Write|NotebookEdit)$/;
+
   let hueCounter = 0;
   CV.nextHue = () => CV.util.hueFor(hueCounter++);
 
@@ -49,6 +55,18 @@
       this.hue = CV.nextHue();
       this.mainTicks = [];
       this.exitCode = null;
+
+      // Telemetry for the Overview view.
+      this.cache = null;           // { at, ttl, read, write, input, reported } of the last API call
+      this.events = [];            // { at, type: 'compact' | 'ok' | 'fail' }
+      this.waits = [];             // { from, to } while a permission, question or plan waits for the user
+      this.files = new Map();      // lower-case relative path -> relative path of each edited file
+      this.scheduled = [];         // wake-ups and cron jobs Claude asked for
+      this.keepWarm = false;
+      this.keepWarmError = false;
+      this.renewals = 0;           // cache renewals since the last message
+      this._costSeen = null;
+      this._hadTurn = false;
 
       this._control = new Map();
       this._blocks = new Map(); // msgId -> [items by content block index]
@@ -101,6 +119,10 @@
 
     async restart() {
       this.dispose(false);
+      this._costSeen = null; // a new process counts its cost from the start
+      this._hadTurn = false;
+      this.cache = null;
+      this.scheduled = [];
       this.resumeId = this.cliSessionId || this.resumeId;
       this._control.clear();
       this.permissions.clear();
@@ -122,6 +144,8 @@
     }
 
     refreshStatus() {
+      const wait = this.waits[this.waits.length - 1];
+      if (wait && !wait.to && !this.permissions.size) wait.to = Date.now();
       if (this.status === 'exited' || this.status === 'error' || this.status === 'starting') return;
       if (this.permissions.size) this.setStatus('waiting');
       else if (this.turnStart) this.setStatus('busy');
@@ -163,6 +187,8 @@
         this.emit('title', this.title);
       }
       if (!this.turnStart) this.turnStart = Date.now();
+      this._hadTurn = true;
+      this.renewals = 0;
       this.refreshStatus();
     }
 
@@ -290,6 +316,7 @@
         case 'result': return this.onResult(m);
         case 'rate_limit_event':
           this.rateLimit = m.rate_limit_info || null;
+          this.rateLimitAt = Date.now();
           this.emit('meta');
           return;
         case 'tool_progress': {
@@ -307,6 +334,8 @@
       if (this.turnStart || this.status === 'starting' || this.status === 'exited') return;
       this.turnStart = Date.now();
       this.turnEdits = 0;
+      this._hadTurn = true;
+      this.scheduled = this.scheduled.filter((j) => j.kind !== 'wakeup' || j.at > Date.now());
       if (this._backgroundSeen) this.addItem({ kind: 'system', level: 'info', text: CV.t.bgResumed });
       this.refreshStatus();
     }
@@ -344,6 +373,7 @@
         kind: r.tool_name === 'AskUserQuestion' ? 'question' : r.tool_name === 'ExitPlanMode' ? 'plan' : 'permission',
         at: Date.now(),
       };
+      if (!this.permissions.size) this.waits.push({ from: req.at, to: null });
       this.permissions.set(req.requestId, req);
       if (t) { t.permission = 'asking'; this.emitTool(t); }
       if (agent) { agent.waiting = true; this.emit('agent', agent); }
@@ -365,6 +395,8 @@
           if (m.status === 'compacting') this.addItem({ kind: 'system', level: 'info', text: CV.t.compacting });
           return;
         case 'compact_boundary':
+          this.mark('compact');
+          this.cache = null; // the compacted conversation is cached again by the next call
           this.addItem({ kind: 'system', level: 'info', text: CV.t.compacted });
           return;
         case 'api_retry':
@@ -476,6 +508,7 @@
 
       if (msg.usage) {
         const u = msg.usage;
+        if (this._replayTs == null) this.trackCache(u);
         const ctx = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
         if (ctx) { this.contextTokens = ctx; this.emit('meta'); }
       }
@@ -530,7 +563,7 @@
       if (!t) {
         t = { kind: 'tool', id, name, input: input || {}, status: 'running', startedAt: this.now(), msgId, agent, permission: null };
         this.tools.set(id, t);
-        if (/^(Edit|MultiEdit|Write|NotebookEdit)$/.test(name)) this.turnEdits = (this.turnEdits || 0) + 1;
+        if (EDIT_TOOLS.test(name)) this.turnEdits = (this.turnEdits || 0) + 1;
         const tick = { at: this.now(), kind: toolKind(name), name, id, done: false };
         t.tick = tick;
         if (agent) {
@@ -648,6 +681,7 @@
         if (m.tool_use_result !== undefined) t.structured = m.tool_use_result;
         if (t.tick) t.tick.done = true;
         if (t.tick && b.is_error) t.tick.error = true;
+        this.trackToolResult(t);
         if (t.agentRef && !b.is_error && isBackgroundLaunch(t)) {
           // The Agent tool returned right away: the agent keeps running and reports back later
           // through task_progress / task_notification. Keep its lane live.
@@ -681,7 +715,7 @@
 
     onResult(m) {
       const dur = m.duration_ms || (this.turnStart ? Date.now() - this.turnStart : 0);
-      if (typeof m.total_cost_usd === 'number') this.cost = m.total_cost_usd;
+      if (typeof m.total_cost_usd === 'number') this.setCost(m.total_cost_usd);
       if (m.modelUsage) {
         this.modelUsage = m.modelUsage;
         const windows = Object.values(m.modelUsage).map((u) => u.contextWindow).filter(Boolean);
@@ -726,9 +760,99 @@
       }
       if (usage && usage.session) {
         this.usage = usage;
-        if (typeof usage.session.total_cost_usd === 'number') this.cost = usage.session.total_cost_usd;
+        this.usageAt = Date.now();
+        if (typeof usage.session.total_cost_usd === 'number') this.setCost(usage.session.total_cost_usd);
       }
       if (ctx || usage) this.emit('meta');
+    }
+
+    // ---------- Telemetry (Overview) ----------
+    mark(type) {
+      this.events.push({ at: this.now(), type });
+      this.emit('activity');
+    }
+
+    // The CLI reports the session total. Only what was spent from now on is announced, so a resumed
+    // conversation does not count its earlier cost again.
+    setCost(total) {
+      if (this._costSeen == null) this._costSeen = this.resumeId && !this._hadTurn ? total : 0;
+      // The turn result and get_usage can disagree slightly (get_usage includes side questions):
+      // only an increase over the highest total seen is new spending, never the whole total again.
+      const spent = Math.max(0, total - this._costSeen);
+      this._costSeen = Math.max(this._costSeen, total);
+      this.cost = total;
+      if (spent > 0) this.emit('spend', spent);
+    }
+
+    // Every API call of the main thread reads or writes the prompt cache and restarts its lifetime.
+    trackCache(u) {
+      const read = u.cache_read_input_tokens || 0;
+      const write = u.cache_creation_input_tokens || 0;
+      const created = u.cache_creation || {};
+      const prev = this.cache || {};
+      const ttl = created.ephemeral_1h_input_tokens > 0 ? HOUR_MS
+        : created.ephemeral_5m_input_tokens > 0 ? FIVE_MIN_MS
+          : prev.ttl || FIVE_MIN_MS;
+      // A proxy that does not do prompt caching reports neither: there is no lifetime to count down.
+      this.cache = { at: Date.now(), ttl, read, write, input: u.input_tokens || 0, reported: read > 0 || write > 0 || !!prev.reported };
+    }
+
+    /** Milliseconds until the prompt cache expires (0 = cold), or null when unknown. */
+    cacheLeft(now = Date.now()) {
+      const c = this.cache;
+      if (!c || !c.reported) return null;
+      return Math.max(0, c.at + c.ttl - now);
+    }
+
+    /** Re-reads the prompt cache with a side question, which stays out of the conversation. */
+    async renewCache() {
+      if (this._renewing || this.status !== 'idle' || !this.cacheLeft()) return false;
+      this._renewing = true;
+      try {
+        await this.control('side_question', { question: KEEP_WARM_QUESTION }, 60000);
+        if (this.cache) this.cache.at = Date.now();
+        this.renewals++;
+        this.keepWarmError = false;
+        this.refreshUsage();
+        return true;
+      } catch (e) {
+        this.keepWarm = false; // older CLI versions do not know the request
+        this.keepWarmError = true;
+        return false;
+      } finally {
+        this._renewing = false;
+        this.emit('meta');
+      }
+    }
+
+    // Tokens at which the CLI compacts the conversation, or null while unknown.
+    compactAt() {
+      const u = this.contextUsage;
+      const buffer = u && (u.categories || []).find((c) => c.kind === 'buffer');
+      return buffer && u.maxTokens ? u.maxTokens - buffer.tokens : null;
+    }
+
+    allModelUsage() {
+      return (this.usage && this.usage.session && this.usage.session.model_usage) || this.modelUsage || {};
+    }
+
+    trackToolResult(t) {
+      if (this._replayTs != null) return;
+      const input = t.input || {};
+      if (/^mcp__visualstudio__(build|run_tests)$/.test(t.name)) return this.mark(t.isError ? 'fail' : 'ok');
+      if (t.isError) return;
+      if (EDIT_TOOLS.test(t.name)) {
+        const path = CV.util.relPath(input.file_path || input.notebook_path, this.cwd).replace(/\\/g, '/');
+        if (path) this.files.set(path.toLowerCase(), path);
+      } else if (t.name === 'ScheduleWakeup') {
+        this.scheduled = this.scheduled.filter((j) => j.kind !== 'wakeup');
+        if (!input.stop && input.delaySeconds) this.scheduled.push({ kind: 'wakeup', at: Date.now() + input.delaySeconds * 1000, text: input.reason || input.prompt || '' });
+      } else if (t.name === 'CronCreate') {
+        const id = /\b[0-9a-f]{8}\b/.exec(t.result || '');
+        this.scheduled.push({ kind: 'cron', id: id ? id[0] : null, cron: input.cron || '', text: input.prompt || '' });
+      } else if (t.name === 'CronDelete') {
+        this.scheduled = this.scheduled.filter((j) => j.kind !== 'cron' || j.id !== input.id);
+      }
     }
 
     // Fraction of the context in use (0..1), or null while unknown.

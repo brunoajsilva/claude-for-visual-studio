@@ -11,7 +11,9 @@ using ClaudeForVisualStudio.IdeTools;
 using ClaudeForVisualStudio.Infrastructure;
 using ClaudeForVisualStudio.Options;
 using ClaudeForVisualStudio.Services;
+using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Shell.Interop;
 using Microsoft.Web.WebView2.Core;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -33,6 +35,7 @@ namespace ClaudeForVisualStudio.Bridge
         private readonly Action<string, string> _attention;
         private readonly CancellationTokenSource _disposal = new CancellationTokenSource(); // cancels long requests (builds, tests) when the window closes
         private int _stdoutFlushScheduled;
+        private string _statusBarText; // what SetStatusBarText last wrote, so only that is ever cleared
         private bool _disposed;
 
         /// <param name="webView">The WebView2 that hosts the page.</param>
@@ -157,6 +160,12 @@ namespace ClaudeForVisualStudio.Bridge
                     _attention((string)m["title"], (string)m["body"]);
                     return null;
                 },
+                ["statusBar"] = async m =>
+                {
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                    SetStatusBarText((string)m["text"]);
+                    return null;
+                },
                 ["copy"] = async m =>
                 {
                     await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
@@ -217,6 +226,36 @@ namespace ClaudeForVisualStudio.Bridge
             };
         }
 
+        /// <summary>
+        /// The one-line summary of the sessions (Overview). An empty text clears it, but only while the
+        /// status bar still shows it: Visual Studio's own messages are never erased. A frozen status bar
+        /// belongs to someone else and is left alone.
+        /// </summary>
+        private void SetStatusBarText(string text)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (!(Package.GetGlobalService(typeof(SVsStatusbar)) is IVsStatusbar statusBar)
+                || ErrorHandler.Failed(statusBar.IsFrozen(out var frozen)) || frozen != 0)
+            {
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                statusBar.SetText(text);
+                _statusBarText = text;
+            }
+            else if (_statusBarText != null)
+            {
+                if (ErrorHandler.Succeeded(statusBar.GetText(out var shown)) && shown == _statusBarText)
+                {
+                    statusBar.SetText(string.Empty);
+                }
+
+                _statusBarText = null;
+            }
+        }
+
         /// <summary>Runs file system work on a background thread; the reply is the JSON it returns.</summary>
         private static Task<JToken> OffThread(Func<JToken> work) => Task.Run(work);
 
@@ -257,6 +296,9 @@ namespace ClaudeForVisualStudio.Bridge
                     ["permissionMode"] = StoredOr("permissionMode", string.IsNullOrWhiteSpace(options.DefaultPermissionMode) ? "default" : options.DefaultPermissionMode.Trim()),
                     ["allowBypass"] = options.AllowBypassPermissions,
                     ["autoVerify"] = StoredOr("autoVerify", "build"),
+                    ["budgetDaily"] = stored["budgetDaily"],
+                    ["budgetMonthly"] = stored["budgetMonthly"],
+                    ["spend"] = stored["spend"],
                 },
             };
         }

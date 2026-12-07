@@ -6,12 +6,12 @@ using Newtonsoft.Json.Linq;
 namespace ClaudeForVisualStudio.Services
 {
     /// <summary>
-    /// Preferences chosen in the Claude window itself (model, permission mode, verification mode),
-    /// stored in %LOCALAPPDATA%. Everything else comes from Tools > Options.
+    /// Preferences chosen in the Claude window itself (model, permission mode, verification mode, budgets),
+    /// and the cost per day shown against those budgets, stored in %LOCALAPPDATA%. Everything else comes from Tools > Options.
     /// </summary>
     internal static class SettingsStore
     {
-        private static readonly string[] PersistedKeys = { "model", "permissionMode", "autoVerify" };
+        private static readonly string[] PersistedKeys = { "model", "permissionMode", "autoVerify", "budgetDaily", "budgetMonthly", "spend" };
 
         private static string FilePath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeForVisualStudio", "settings.json");

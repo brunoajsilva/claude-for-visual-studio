@@ -16,6 +16,7 @@ It runs the Claude Code CLI already installed on your machine and gives it a nat
 - **Approvals**: every edit and command can be allowed once, allowed for the session or denied with a note. Permission modes: ask, accept edits, plan, and (opt-in) don't ask.
 - **Diffs in Visual Studio**: proposed edits open in the native diff viewer; the editor reloads files as soon as Claude changes them.
 - **Parallel agents**: each subagent gets its own colour and lane with a live timeline of tool calls, tokens and duration. The Agents panel shows them side by side and a drawer shows each agent's full transcript.
+- **Overview** (`Ctrl+Shift+O`): every session in one view. See [Overview](#overview).
 - **Visual Studio tools for Claude**: Claude can ask Visual Studio itself: the compiler, the Roslyn code model, the build, the tests and the debugger. See [Visual Studio tools for Claude](#visual-studio-tools-for-claude).
 - **Build and test loop**: after Claude edits code, the extension can build and run tests, and send failures back to Claude automatically (up to two attempts).
 - **Quick Actions (`Ctrl+.`)**: on an error or warning squiggle, *Fix with Claude* and *Explain with Claude*; on a selection, *Explain*, *Write tests* and *Ask Claude about this*. Works in any language that shows squiggles.
@@ -29,6 +30,19 @@ It runs the Claude Code CLI already installed on your machine and gives it a nat
 | Agents panel | Build loop | Commit and pull request |
 |---|---|---|
 | ![Agents panel](docs/agents-panel.png) | ![Build loop](docs/build-loop.png) | ![Commit and PR](docs/commit-pr.png) |
+
+## Overview
+
+A view next to the conversation and the Agents panel that answers "what needs me, and what is about to cost me?":
+
+- **Plan limits** (5 hours and 7 days, with where they end up at the current pace) with a Claude subscription; with an API key or a proxy, **cost** per day and month against a budget you set. Costs are the CLI's estimate and are marked `≈` through a proxy.
+- **Needs you**: permission requests, questions, plans and failed builds from every session, answerable in place.
+- **Sessions**: prompt cache countdown (5 minutes or 1 hour), context with the auto-compact point, cost, lines changed, and a warning when two sessions edit the same file.
+- **Timeline** of sessions and agents, and what is **coming up** (scheduled wake-ups, cache expiry, limit resets).
+
+A one-line summary stays above the chat and in the Visual Studio status bar. **Keep warm** (off by default, per session) re-reads the prompt cache shortly before it expires without adding to the conversation, at most three times without a new message; each renewal is a billed cache read.
+
+![Overview](docs/overview.png)
 
 ## Visual Studio tools for Claude
 
@@ -101,7 +115,7 @@ The installer is written to `src/ClaudeForVisualStudio/bin/Release/ClaudeForVisu
 
 ### Working on the web UI without Visual Studio
 
-The UI is plain HTML, CSS and JavaScript under `src/ClaudeForVisualStudio/web`. Open `web/dev/dev.html` in any browser: a mock host simulates Visual Studio and a scripted Claude session, including parallel agents, permission requests, the build loop, the debugger and the commit dialog. Query parameters: `lang=en|pt-PT`, `theme=dark|light`, `speed=2`, `exc=1`, `plan=1`.
+The UI is plain HTML, CSS and JavaScript under `src/ClaudeForVisualStudio/web`. Open `web/dev/dev.html` in any browser: a mock host simulates Visual Studio and a scripted Claude session, including parallel agents, permission requests, the build loop, the debugger and the commit dialog. Query parameters: `lang=en|pt-PT`, `theme=dark|light`, `speed=2`, `exc=1`, `plan=1`, `overview=1`, `gateway=1`, `nocache=1`.
 
 ```bash
 node tools/check-i18n.mjs          # both languages define the same keys

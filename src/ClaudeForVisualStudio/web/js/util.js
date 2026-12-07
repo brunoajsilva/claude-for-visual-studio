@@ -80,6 +80,7 @@
     book: '<path d="M3 2.5h7a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2z"/><path d="M3 11.5a2 2 0 0 1 2-2h7"/>',
     lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>',
     more: '<circle cx="3.5" cy="8" r=".9"/><circle cx="8" cy="8" r=".9"/><circle cx="12.5" cy="8" r=".9"/>',
+    gauge: '<path d="M2.5 12a6 6 0 1 1 11 0"/><path d="M8 10l3-3.5"/><circle cx="8" cy="10.5" r="1"/>',
     warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.8v2.9M8 11.4v.1"/>',
   };
   U.icon = function (name, cls) {

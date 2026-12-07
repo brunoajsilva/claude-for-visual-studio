@@ -38,6 +38,7 @@
       }
       item.status = 'ok';
       item.endedAt = Date.now();
+      session.mark('ok');
       if (!manual) session.autoFixRounds = 0;
       update();
     } catch (e) {
@@ -54,6 +55,7 @@
     item.status = 'fail';
     item.endedAt = Date.now();
     item.failText = text;
+    session.mark('fail');
     if (!manual && session.autoFixRounds < MAX_AUTO_FIX && session.status !== 'exited') {
       session.autoFixRounds++;
       item.autoSent = session.autoFixRounds;
@@ -69,6 +71,7 @@
   function fixPrompt(item) {
     return CV.t.promptFix(item.phase, item.failText);
   }
+  D.fixPrompt = fixPrompt;
 
   D.verifyCard = function (item, session) {
     const card = el('div.verify');
