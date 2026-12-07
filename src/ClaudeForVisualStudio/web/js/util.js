@@ -162,7 +162,7 @@
     if (/^(Bash|BashOutput|KillShell|KillBash|PowerShell)$/.test(name)) return 'run';
     if (/^(WebFetch|WebSearch)$/.test(name)) return 'web';
     if (/^(Agent|Task)$/.test(name)) return 'agent';
-    if (/^mcp__visualstudio__/.test(name)) return /build|run_tests/.test(name) ? 'run' : /debug/.test(name) ? 'web' : 'read';
+    if (/^mcp__visualstudio__/.test(name)) return /build|run_tests/.test(name) ? 'run' : /debug/.test(name) ? 'web' : /rename_symbol|apply_code_fix/.test(name) ? 'edit' : 'read';
     if (/^mcp__/.test(name)) return 'mcp';
     return 'other';
   };
@@ -172,7 +172,8 @@
     if (name === 'TodoWrite') return 'list';
     if (/^mcp__visualstudio__/.test(name)) {
       const n = name.slice(19);
-      return { get_diagnostics: 'bug', build: 'tool', run_tests: 'check', get_debug_state: 'bug', debug_evaluate: 'bug', get_solution_structure: 'list' }[n] || 'search';
+      return { get_diagnostics: 'bug', build: 'tool', run_tests: 'check', get_debug_state: 'bug', debug_evaluate: 'bug', get_solution_structure: 'list',
+        get_outline: 'list', rename_symbol: 'pencil', apply_code_fix: 'pencil' }[n] || 'search';
     }
     return { read: 'file', edit: 'pencil', run: 'terminal', web: 'globe', agent: 'agents', mcp: 'tool', other: 'tool' }[U.toolKind(name)];
   };
@@ -216,6 +217,12 @@
         return input.file ? rel(input.file) + (input.line ? ':' + input.line : '') : '';
       }
       case 'mcp__visualstudio__get_diagnostics': return input.file ? rel(input.file) : CV.t.errorList;
+      case 'mcp__visualstudio__get_outline': return input.file ? rel(input.file) : input.type || '';
+      case 'mcp__visualstudio__rename_symbol': return `${input.name || ''} → ${input.newName || ''}`.trim();
+      case 'mcp__visualstudio__apply_code_fix': {
+        const location = input.file ? rel(input.file) + (input.line ? ':' + input.line : '') : '';
+        return input.fix ? input.fix + (location ? CV.t.inPath(location) : '') : location;
+      }
       case 'mcp__visualstudio__build': case 'mcp__visualstudio__get_solution_structure': return input.project || CV.t.solution;
       case 'mcp__visualstudio__run_tests': return input.filter || input.project || CV.t.allTests;
       case 'mcp__visualstudio__debug_evaluate': return input.expression || '';

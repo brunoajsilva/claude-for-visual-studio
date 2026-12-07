@@ -18,15 +18,14 @@
 
       this.root = document.getElementById('app');
       this.tabs = el('div.tabs', { role: 'tablist' });
-      this.agentsBtn = el('button.view-toggle', { onclick: () => this.toggleView(), title: CV.t.agents });
-      this.overviewBtn = el('button.view-toggle.ov-toggle', { onclick: () => this.setView(this.view === 'overview' ? 'chat' : 'overview'), title: CV.t.ovOpen });
+      // Fixed view switcher: the three buttons never change meaning; the current view stays highlighted.
+      this.viewSwitch = el('div.view-switch', { role: 'group', 'aria-label': CV.t.viewsLabel });
       this.header = el('header.topbar',
         el('span.brand', CV.util.appMark(16)),
         this.tabs,
         el('button.icon-btn', { title: CV.t.newSession, onclick: (e) => this.openNewMenu(e.currentTarget) }, icon('plus')),
         el('span.spacer'),
-        this.agentsBtn,
-        this.overviewBtn,
+        this.viewSwitch,
         el('button.icon-btn', { title: CV.t.cxButton, 'aria-label': CV.t.cxButton, onclick: () => CV.contextDialog(this) }, icon('book')),
         el('button.icon-btn', { title: CV.t.history, onclick: () => this.openHistory() }, icon('history'))
       );
@@ -285,6 +284,7 @@
     }
 
     selectSession(s, view) {
+      if (this.current !== s) this.composer.hideColdBar(); // the warning belongs to the session it was about
       this.current = s;
       for (const [id, v] of this.views) v.root.hidden = id !== s.id;
       this.renderTabs();
@@ -372,38 +372,42 @@
       if (v === 'agents') this.agentsView.render();
       if (v === 'overview') this.overview.render();
       this.strip.refresh();
-      this.renderAgentsBtn();
-      this.renderOverviewBtn();
+      this.renderViewSwitch();
       this.renderAttention();
     }
 
     toggleView() { this.setView(this.view === 'agents' ? 'chat' : 'agents'); }
 
-    renderOverviewBtn() {
-      const b = this.overviewBtn;
-      const on = this.view === 'overview';
-      clear(b);
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-pressed', String(on));
-      b.append(icon(on ? 'chat' : 'gauge'), el('span.vt-label', on ? CV.t.conversation : CV.t.overview));
-    }
-
-    renderAgentsBtn() {
-      const b = this.agentsBtn;
-      clear(b);
+    /** Chat | Agents | Overview. Agents shows how many are running or waiting; Overview a dot when something needs a look. */
+    renderViewSwitch() {
       let running = 0, waiting = 0;
       for (const s of this.sessions) {
         for (const a of s.agents.values()) { if (a.waiting) waiting++; else if (a.status === 'running') running++; }
         if (s.status === 'busy') running++;
         if (s.status === 'waiting' && ![...s.agents.values()].some((a) => a.waiting)) waiting++;
       }
-      b.classList.toggle('active', this.view === 'agents');
-      b.setAttribute('aria-pressed', String(this.view === 'agents'));
-      b.append(icon(this.view === 'agents' ? 'chat' : 'agents'), el('span.vt-label', this.view === 'agents' ? CV.t.conversation : CV.t.agents));
-      if (this.view !== 'agents' && (running || waiting)) {
-        b.append(el('span.vt-badge' + (waiting ? '.wait' : ''), String(running + waiting)));
+      const alert = CV.overview.alert(this);
+      const signature = JSON.stringify([this.view, running, waiting, alert]);
+      if (signature === this._switchSignature) return;
+      this._switchSignature = signature;
+      const views = [
+        ['chat', 'chat', CV.t.conversation, CV.t.conversation, null],
+        ['agents', 'agents', CV.t.agents, CV.t.agentsTitle,
+          running || waiting ? el('span.vt-badge' + (waiting ? '.wait' : ''), String(running + waiting)) : null],
+        ['overview', 'gauge', CV.t.overview, CV.t.ovOpen,
+          alert ? el('span.vt-dot.' + alert, { 'aria-label': CV.t.ovAttention }) : null],
+      ];
+      clear(this.viewSwitch);
+      for (const [view, ic, label, title, extra] of views) {
+        const on = this.view === view;
+        this.viewSwitch.append(el('button.view-toggle' + (on ? '.active' : ''), {
+          title, 'aria-pressed': String(on), 'aria-label': label, onclick: () => this.setView(view),
+        }, icon(ic), el('span.vt-label', label), extra));
       }
     }
+
+    // Kept for callers that react to agent and session changes.
+    renderAgentsBtn() { this.renderViewSwitch(); }
 
     renderTabs() {
       clear(this.tabs);
@@ -547,6 +551,8 @@
 
     tick() {
       CV.overview.heartbeat(this);
+      this.renderViewSwitch();
+      this.composer.renderOverviewMeter();
       this.strip.update();
       this.overview.tick();
       const live = this.sessions.some((s) => s.turnStart || [...s.agents.values()].some((a) => a.status === 'running'));

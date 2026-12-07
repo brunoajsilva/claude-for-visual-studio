@@ -58,9 +58,11 @@
     <Compile Include="Editor\EditorService.cs" />
     <Compile Include="Editor\ThemeService.cs" />
     <Compile Include="IdeTools\BuildService.cs" />
+    <Compile Include="IdeTools\CodeOutline.cs" />
     <Compile Include="IdeTools\DebuggerService.cs" />
     <Compile Include="IdeTools\IdeToolDispatcher.cs" />
     <Compile Include="IdeTools\IdeToolResult.cs" />
+    <Compile Include="IdeTools\Refactoring.cs" />
     <Compile Include="IdeTools\RoslynNavigator.cs" />
     <Compile Include="IdeTools\SolutionStructure.cs" />
     <Compile Include="IdeTools\ToolUsageStore.cs" />

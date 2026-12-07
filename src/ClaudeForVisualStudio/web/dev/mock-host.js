@@ -100,6 +100,23 @@ public class OrderService
           'Contoso.Shop.Core  (C#, Library, net8.0; netstandard2.0)  Contoso.Shop.Core/Contoso.Shop.Core.csproj\n  references: none\n  packages: none\n\n' +
           'Contoso.Shop.Infrastructure  (C#, Library, net8.0)  Contoso.Shop.Infrastructure/Contoso.Shop.Infrastructure.csproj\n  references: Contoso.Shop.Core\n  packages: Azure.Messaging.ServiceBus 7.18.2, Dapper 2.1.35\n\n' +
           'Contoso.Shop.Tests  (C#, Library, net8.0)  Contoso.Shop.Tests/Contoso.Shop.Tests.csproj\n  references: Contoso.Shop.Core\n  packages: xunit 2.9.2, Moq 4.20.72\n' };
+      case 'get_outline':
+        return { isError: false, avoidedChars: 24800, text: 'Contoso.Shop.Core/Services/OrderService.cs (640 lines)\n' +
+          'public class OrderService : IOrderService   12-640\n' +
+          '  public OrderService(IOrderRepository repository, IPricing pricing)   31-44\n' +
+          '  public Task<Order> GetAsync(int id)   46-71  // Loads an order with its lines.\n' +
+          '  public decimal CalcTotal(Order order)   212-248  // Total with line discounts.\n' +
+          '  private void ApplyDiscounts(Order order, Customer customer)   250-311\n' +
+          '  … 36 more members\n' +
+          'Ranges are start-end lines (1-based). Read with offset = start and limit = end - start + 1.\n' };
+      case 'rename_symbol': {
+        const head = `Rename ${args.name} → ${args.newName}: 23 change(s) in 9 file(s)\n- Contoso.Shop.Tests/OrderServiceTests.cs  9\n- Contoso.Shop.Core/Services/OrderService.cs  5\n- Contoso.Shop.Api/Controllers/OrdersController.cs  4\n- … 6 more file(s)\n`;
+        return args.preview ? { isError: false, text: head }
+          : { isError: false, avoidedChars: 3900, text: head + 'Applied and saved by Visual Studio. No compiler errors in the changed files. Re-read a changed range before editing it.\n' };
+      }
+      case 'apply_code_fix':
+        return args.fix ? { isError: false, avoidedChars: 120, text: `${args.fix} [CS0246]: 1 change(s) in 1 file(s)\n- ${args.file}  1\nApplied and saved by Visual Studio.\n` }
+          : { isError: false, text: `Fixes Visual Studio offers on line ${args.line} (call again with 'fix' set to one title):\n- using System.Text;   [CS0246]\n- System.Text.StringBuilder   [CS0246]\n` };
       case 'get_debug_state':
         return { isError: false, text: 'Debugger paused (unhandled exception).\nException: System.NullReferenceException' };
       default:
@@ -331,7 +348,8 @@ public class OrderService
         const prompt = text.replace(/<ide_[\s\S]*?<\/ide_\w+>\s*/g, '');
         this.out({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', permissionMode: this.mode, tools: [] });
         // Scenario selection accepts English and Portuguese prompts, matching the UI languages.
-        if (/referenc|refer[eê]ncia/i.test(prompt)) this.referencesScenario();
+        if (/renam|renome/i.test(prompt)) this.tokenSaverScenario();
+        else if (/referenc|refer[eê]ncia/i.test(prompt)) this.referencesScenario();
         else if (/^(The build failed|The tests failed|A compilação falhou|Os testes falharam)/.test(prompt)) this.fixScenario();
         else if (/background|segundo plano/i.test(prompt)) this.backgroundScenario();
         else if (/agent|paralel|parallel/i.test(prompt)) this.parallelScenario();
@@ -435,6 +453,37 @@ public class OrderService
           const m3 = this.startMsg(1900);
           const t3 = this.streamText(m3, 0, 'All 7 tests pass. Summary of the change:\n\n- `CalculateTotal` now applies each line discount (`Discount`, between 0 and 1).\n- The result is rounded to 2 decimals with `MidpointRounding.AwayFromZero`, as is usual in invoicing.\n\nIf you like, I can add a test for the `0.005` rounding case.', 1950);
           this.finish(t3 + 100, 14200);
+        });
+      });
+    }
+
+    // Outline first, a read the Never read list blocks, then a rename done by Visual Studio.
+    tokenSaverScenario() {
+      const m1 = this.startMsg(100);
+      const t = this.streamText(m1, 0, 'I will look at the outline of OrderService first.', 150);
+      const outline = 'toolu_ol' + msgSeq;
+      const oin = { file: 'Contoso.Shop.Core/Services/OrderService.cs' };
+      this.toolUse(m1, 1, outline, 'mcp__visualstudio__get_outline', oin, t + 80);
+      this.later(t + 200, async () => {
+        const r = await this.mcpRequest('tools/call', { name: 'get_outline', arguments: oin });
+        this.toolResult(outline, r.result.content[0].text, 50);
+        const read = 'toolu_rd' + msgSeq;
+        this.toolUse('msg_rd' + msgSeq, 0, read, 'Read', { file_path: ROOT + '\\Contoso.Shop.Core\\obj\\Debug\\net8.0\\Contoso.Shop.Core.AssemblyInfo.cs' }, 400);
+        this.toolResult(read, 'File is in a directory that is denied by your permission settings.', 600, null, true);
+        const read2 = 'toolu_rd2' + msgSeq;
+        this.toolUse('msg_rd2' + msgSeq, 0, read2, 'Read', { file_path: ROOT + '\\Contoso.Shop.Core\\Services\\OrderService.cs', offset: 212, limit: 37 }, 800);
+        this.toolResult(read2, '212\tpublic decimal CalcTotal(Order order)\n213\t{\n214\t    return order.Lines.Sum(x => x.Price * x.Quantity * (1 - x.Discount));\n215\t}', 1000);
+        const ren = 'toolu_rn' + msgSeq;
+        const rin = { name: 'CalcTotal', file: 'Contoso.Shop.Core/Services/OrderService.cs', line: 212, newName: 'CalculateTotal' };
+        this.toolUse('msg_rn' + msgSeq, 0, ren, 'mcp__visualstudio__rename_symbol', rin, 1200);
+        this.later(1300, async () => {
+          const ok = await this.ask('mcp__visualstudio__rename_symbol', rin, ren);
+          if (ok.behavior !== 'allow') { this.toolResult(ren, 'Declined', 50, null, true); this.finish(300, 3000); return; }
+          const r2 = await this.mcpRequest('tools/call', { name: 'rename_symbol', arguments: rin });
+          this.toolResult(ren, r2.result.content[0].text, 50);
+          const m2 = this.startMsg(400);
+          const t2 = this.streamText(m2, 0, 'Renamed `CalcTotal` to `CalculateTotal` in 9 files; Visual Studio made the change and the code compiles.', 450);
+          this.finish(t2 + 100, 5000);
         });
       });
     }

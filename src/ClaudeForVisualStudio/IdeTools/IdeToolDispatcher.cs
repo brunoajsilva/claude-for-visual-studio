@@ -20,7 +20,11 @@ namespace ClaudeForVisualStudio.IdeTools
         {
             var timer = Stopwatch.StartNew();
             var result = await ExecuteAsync(tool, arguments, workingDirectory, cancellationToken);
-            ToolUsageStore.Record(tool, timer.ElapsedMilliseconds, result.IsError, result.Text?.Length ?? 0);
+            if (!(arguments?["preview"] is JToken preview && preview.Type == JTokenType.Boolean && (bool)preview))
+            {
+                ToolUsageStore.Record(tool, timer.ElapsedMilliseconds, result.IsError, result.Text?.Length ?? 0);
+            }
+
             return result;
         }
 
@@ -38,6 +42,15 @@ namespace ClaudeForVisualStudio.IdeTools
                             args.String("name"), args.String("member"), args.String("project"), args.String("file"), args.Int("line"), args.String("name"), args.Bool("inherited", false), cancellationToken));
                     case "get_diagnostics":
                         return await GetDiagnosticsAsync(args.String("file"), args.String("severity") != "error", cancellationToken);
+                    case "get_outline":
+                        return IdeToolResult.Success(await CodeOutline.GetAsync(args.String("file"), args.String("type"), cancellationToken));
+                    case "rename_symbol":
+                        return IdeToolResult.Success(await Refactoring.RenameAsync(
+                            args.String("file"), args.Int("line"), args.String("name"), args.Int("column"), args.String("newName"),
+                            args.Bool("overloads", false), args.Bool("comments", false), args.Bool("preview", false), cancellationToken));
+                    case "apply_code_fix":
+                        return IdeToolResult.Success(await Refactoring.ApplyCodeFixAsync(
+                            args.String("file"), args.Int("line"), args.String("diagnostic"), args.String("fix"), args.Bool("preview", false), cancellationToken));
                     case "find_symbol":
                         return IdeToolResult.Success(await RoslynNavigator.FindSymbolAsync(args.String("query"), args.String("kind"), cancellationToken));
                     case "go_to_definition":

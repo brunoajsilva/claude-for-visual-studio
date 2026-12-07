@@ -71,7 +71,8 @@
       );
       this.box = box;
       box.append(this.popup);
-      this.root.append(this.todoSlot, this.dock, box);
+      this.coldBar = el('div.cold-bar', { role: 'alert', hidden: true });
+      this.root.append(this.todoSlot, this.dock, this.coldBar, box);
 
       this.input.addEventListener('input', () => { this.autosize(); this.updatePopup(); this.updateSend(); });
       this.input.addEventListener('keydown', (e) => this.onKey(e));
@@ -263,6 +264,11 @@
         onclick: () => this.toggleUsage(),
       }, contextRing(f, 16), el('span.meter-val', f == null ? '—' : Math.round(f * 100) + '%'));
       this.meta.append(ctxBtn);
+      // Way into the Overview where the user already looks for usage: the plan limit and what waits for the user.
+      this.ovMeter = el('button.meter.ov-meter', { title: CV.t.ovOpen, 'aria-label': CV.t.ovOpen, onclick: () => this.app.setView('overview') });
+      this._ovSignature = '';
+      this.meta.append(this.ovMeter);
+      this.renderOverviewMeter();
       if (s.cost) this.meta.append(el('button.meter', { title: CV.t.costTitle, onclick: () => this.toggleUsage() }, el('span.meter-val', fmtCost(s.cost))));
       const rl = s.rateLimit;
       if (rl && (rl.status === 'allowed_warning' || rl.status === 'rejected')) {
@@ -270,6 +276,24 @@
           el('span.meter-val', rl.utilization != null ? `${Math.round(pct(rl.utilization))}% ${CV.t.limitsTitle.toLowerCase()}` : CV.t.limitsTitle)));
       }
       if (this._usagePop) this.renderUsage();
+    }
+
+    renderOverviewMeter() {
+      const b = this.ovMeter;
+      if (!b || !b.isConnected) return;
+      const app = this.app;
+      const plan = CV.overview.plan(app);
+      const needs = CV.overview.needs(app).length;
+      // With a plan, the 5-hour limit; otherwise the icon alone (the session cost is already beside it).
+      const value = plan && plan.five ? Math.round(plan.five.pct) + '%' : '';
+      const lvl = plan && plan.five ? (plan.five.pct >= 95 ? 'high' : plan.five.pct >= 80 ? 'warn' : 'ok') : 'none';
+      const signature = JSON.stringify([value, lvl, needs]);
+      if (signature === this._ovSignature) return;
+      this._ovSignature = signature;
+      clear(b);
+      b.className = 'meter ov-meter lvl-' + lvl;
+      b.append(...[icon('gauge'), value ? el('span.meter-val', value) : null,
+        needs ? el('span.vt-badge.wait', { title: CV.t.ovNeedsCount(needs) }, String(needs)) : null].filter(Boolean));
     }
 
     renderVerifyBtn() {
@@ -390,7 +414,6 @@
         }
         pop.append(lim);
       }
-
       // Visual Studio tools: every tool is listed, including the ones Claude never calls.
       const tu = this._toolUsage;
       if (tu && tu.tools && CV.ideTools) {
@@ -411,6 +434,18 @@
         sec.append(el('div.models-wrap', tbl), el('p.up-hint', CV.t.toolUsageHint));
         pop.append(sec);
       }
+      if (s.saved.tokens || s.blockedReads) {
+        const parts = [];
+        if (s.saved.outline) parts.push(CV.t.savedOutline(s.saved.outline));
+        if (s.saved.refactor) parts.push(CV.t.savedRefactor(s.saved.refactor));
+        if (s.blockedReads) parts.push(CV.t.savedBlocked(s.blockedReads));
+        pop.append(el('section.up-sec.up-saved',
+          el('div.up-head', el('h3', CV.t.savedTitle), el('span.up-big', s.saved.tokens ? '≈ ' + fmtTokens(s.saved.tokens) : '—')),
+          el('div.up-sub', parts.join(' · ')),
+          el('p.up-hint', CV.t.savedHint)));
+      }
+      pop.append(el('button.up-overview', { onclick: () => { this.closeUsage(); this.app.setView('overview'); } },
+        icon('gauge'), el('span', CV.t.ovOpenAll), el('kbd', 'Ctrl+Shift+O')));
     }
 
     updateSend() {
@@ -431,6 +466,12 @@
       if (!text && !this.images.length) return;
       const s = this.session;
       if (!s || s.status === 'exited' || s.status === 'error') { this.app.toast(CV.t.sessionInactive); return; }
+      if (this.coldCache(s, text)) return;
+      this.send(s, text);
+    }
+
+    send(s, text) {
+      this.hideColdBar();
       const ctx = this.contextPayload();
       s.autoFixRounds = 0; // a message from the user resets the automatic fix counter
       s.sendUser(text, Object.assign({ images: this.images.slice() }, ctx));
@@ -439,6 +480,34 @@
       this.autosize();
       this.renderChips();
       this.updateSend();
+    }
+
+    /**
+     * The prompt cache expired and the context is large: the next message re-reads all of it at the full rate.
+     * Asks first (compact, send anyway, or stop asking in this session). Returns true while asking.
+     */
+    coldCache(s, text) {
+      const limit = this.app.settings.coldCacheTokens == null ? 50000 : this.app.settings.coldCacheTokens;
+      const cold = limit > 0 && !s.coldCacheOk && s.status === 'idle' && !text.startsWith('/')
+        && s.cache && s.cache.reported && s.cacheLeft() === 0 && (s.contextTokens || 0) >= limit;
+      if (!cold) return false;
+      const ago = Math.max(1, Math.round((Date.now() - (s.cache.at + s.cache.ttl)) / 60000));
+      clear(this.coldBar);
+      this.coldBar.append(
+        el('div.cold-text', el('b', CV.t.coldTitle(ago)), ' ', el('span', CV.t.coldBody(fmtTokens(s.contextTokens)))),
+        el('div.cold-actions',
+          el('button.btn.btn-small.btn-primary', { onclick: () => { s.sendUser('/compact'); this.send(s, text); } }, CV.t.coldCompact),
+          el('button.btn.btn-small', { onclick: () => this.send(s, text) }, CV.t.coldSend),
+          el('button.btn.btn-small.btn-ghost', { onclick: () => { s.coldCacheOk = true; this.send(s, text); } }, CV.t.coldNever)));
+      this.coldBar.hidden = false;
+      const primary = this.coldBar.querySelector('.btn-primary');
+      if (primary) primary.focus();
+      return true;
+    }
+
+    hideColdBar() {
+      this.coldBar.hidden = true;
+      clear(this.coldBar);
     }
 
     insert(text) {

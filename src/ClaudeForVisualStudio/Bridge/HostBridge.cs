@@ -315,6 +315,8 @@ namespace ClaudeForVisualStudio.Bridge
                     ["budgetMonthly"] = stored["budgetMonthly"],
                     ["spend"] = stored["spend"],
                     ["updateSkip"] = stored["updateSkip"],
+                    ["shield"] = stored["shield"],
+                    ["coldCacheTokens"] = options.ColdCacheWarningTokens,
                 },
             };
         }

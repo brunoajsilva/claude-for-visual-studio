@@ -74,12 +74,12 @@ namespace ClaudeForVisualStudio.IdeTools
                 return $"No symbol matches \"{query}\".";
             }
 
-            var text = new StringBuilder($"{matches.Count} symbol(s) matching \"{query}\":\n");
+            var text = new StringBuilder($"{matches.Count} symbol(s) matching \"{query}\" (file:start-end of each declaration; Read only that range):\n");
             foreach (var symbol in matches)
             {
                 text.Append("- ").Append(KindName(symbol)).Append(' ')
                     .Append(symbol.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat))
-                    .Append("  @ ").Append(FirstLocation(symbol, root)).Append('\n');
+                    .Append("  @ ").Append(FirstRange(symbol, root)).Append('\n');
             }
 
             return text.ToString();
@@ -116,7 +116,8 @@ namespace ClaudeForVisualStudio.IdeTools
                 var declarationEnd = sourceText.Lines.GetLineFromPosition((declaration?.Span ?? location.SourceSpan).End).LineNumber;
                 var endLine = Math.Min(declarationEnd, startLine + MaxDefinitionLines - 1);
 
-                text.Append(Display(span.Path, resolved.Root)).Append(':').Append(startLine + 1).Append('\n');
+                text.Append(Display(span.Path, resolved.Root)).Append(':').Append(startLine + 1).Append('-').Append(declarationEnd + 1)
+                    .Append(declarationEnd > endLine ? $" (declaration; first {endLine - startLine + 1} lines shown)" : " (declaration)").Append('\n');
                 for (var i = Math.Max(0, startLine - 2); i <= endLine && i < sourceText.Lines.Count; i++)
                 {
                     text.Append((i + 1).ToString().PadLeft(5)).Append("  ").Append(sourceText.Lines[i].ToString()).Append('\n');
@@ -282,6 +283,26 @@ namespace ClaudeForVisualStudio.IdeTools
         internal static async Task<ISymbol> ResolveSymbolAsync(string file, int line, string name, int column, CancellationToken cancellationToken) =>
             (await ResolveAsync(file, line, name, column, cancellationToken)).Symbol;
 
+        /// <summary>The symbol together with the solution snapshot it came from, for tools that change that snapshot.</summary>
+        internal static async Task<(ISymbol Symbol, Solution Solution, string Root)> ResolveWithSolutionAsync(string file, int line, string name, int column, CancellationToken cancellationToken)
+        {
+            var resolved = await ResolveAsync(file, line, name, column, cancellationToken);
+            return (resolved.Symbol, resolved.Solution, resolved.Root);
+        }
+
+        /// <summary>
+        /// Span of a whole declaration. Visual Basic points members at their first line (Sub/Function statement);
+        /// the block around it holds the body, so the range covers it too.
+        /// </summary>
+        internal static Microsoft.CodeAnalysis.Text.TextSpan DeclarationSpan(SyntaxReference reference)
+        {
+            var node = reference.GetSyntax();
+            var parent = node.Parent;
+            return parent != null && parent.GetType().Name.EndsWith("BlockSyntax", StringComparison.Ordinal) && parent.ChildNodes().FirstOrDefault() == node
+                ? parent.Span
+                : reference.Span;
+        }
+
         /// <summary>
         /// Finds the symbol named <paramref name="name"/> on (or near) <paramref name="line"/> of <paramref name="file"/>.
         /// Without a file, looks the name up across the solution and fails when it is ambiguous.
@@ -407,6 +428,19 @@ namespace ClaudeForVisualStudio.IdeTools
         {
             var location = symbol.Locations.FirstOrDefault(l => l.IsInSource);
             return location == null ? "(metadata)" : FormatLocation(location, root);
+        }
+
+        /// <summary>"file:start-end" of the first declaration, so Claude can Read just that range.</summary>
+        internal static string FirstRange(ISymbol symbol, string root)
+        {
+            var reference = symbol.DeclaringSyntaxReferences.FirstOrDefault();
+            if (reference == null)
+            {
+                return FirstLocation(symbol, root);
+            }
+
+            var span = reference.SyntaxTree.GetLineSpan(DeclarationSpan(reference));
+            return $"{Display(reference.SyntaxTree.FilePath, root)}:{span.StartLinePosition.Line + 1}-{span.EndLinePosition.Line + 1}";
         }
 
         private static string FormatLocation(Location location, string root)

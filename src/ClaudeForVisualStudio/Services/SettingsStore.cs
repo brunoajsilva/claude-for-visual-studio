@@ -11,7 +11,7 @@ namespace ClaudeForVisualStudio.Services
     /// </summary>
     internal static class SettingsStore
     {
-        private static readonly string[] PersistedKeys = { "model", "permissionMode", "autoVerify", "budgetDaily", "budgetMonthly", "spend", "updateSkip" };
+        private static readonly string[] PersistedKeys = { "model", "permissionMode", "autoVerify", "budgetDaily", "budgetMonthly", "spend", "updateSkip", "shield" };
 
         private static string FilePath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeForVisualStudio", "settings.json");

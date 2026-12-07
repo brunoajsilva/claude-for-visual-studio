@@ -100,6 +100,15 @@
     return out.sort((a, b) => a.at - b.at);
   };
 
+  /** 'wait' when something needs the user, 'warn' for a limit at 80% or a cache about to expire, else null. */
+  O.alert = function (app) {
+    if (O.needs(app).length) return 'wait';
+    const plan = O.plan(app);
+    if (plan && [plan.five, plan.seven].some((w) => w && w.pct >= 80)) return 'warn';
+    if (app.sessions.some((s) => s.headsUp && s.status === 'idle' && s.cacheLeft() && s._warnedFor === s.cache.at)) return 'warn';
+    return null;
+  };
+
   // Last transcript item that matches, without copying the transcript (this runs every second).
   function findLast(items, test) {
     for (let i = items.length - 1; i >= 0; i--) if (test(items[i])) return items[i];

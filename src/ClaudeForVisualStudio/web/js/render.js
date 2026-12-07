@@ -10,7 +10,7 @@
     const fill = () => {
       clear(card);
       const status = t.status;
-      card.classList.toggle('is-error', status === 'error');
+      card.classList.toggle('is-error', status === 'error' && !t.blocked);
       card.classList.toggle('is-running', status === 'running');
       const summary = toolSummary(t.name, t.input, session.cwd);
       const filePath = t.input && (t.input.file_path || t.input.notebook_path);
@@ -22,6 +22,7 @@
         el('span.spacer'),
         t.permission === 'asking' ? el('span.chip.chip-wait', CV.t.waiting) : null,
         t.permission === 'denied' ? el('span.chip.chip-denied', CV.t.deny) : null,
+        t.blocked ? el('span.chip.chip-blocked', { title: CV.t.shBlockedTip }, CV.t.shBlockedChip) : null,
         statusIndicator(t)
       );
       card.append(head);
@@ -44,6 +45,7 @@
   function defaultExpanded(t, opts) {
     if (opts.compact) return false;
     if (t.permission === 'asking') return false; // the permission request already shows the content
+    if (t.blocked) return false; // the chip says it all
     if (t.status === 'error') return true;
     if (t.name === 'Edit' || t.name === 'MultiEdit' || t.name === 'Write') return true;
     if ((t.name === 'Bash' || t.name === 'PowerShell') && t.status === 'running') return true;
@@ -491,6 +493,14 @@
       body.append(el('div.tool-actions', openDiffButton(fake, session)));
     } else if (req.toolName === 'WebFetch') {
       body.append(el('div.perm-path.mono', i.url || ''));
+    } else if (CV.ideTools && CV.ideTools.previewable(req.toolName)) {
+      // Rename and code fixes: Visual Studio computes what would change, without applying it.
+      const s = toolSummary(req.toolName, i, session.cwd);
+      if (s) body.append(el('div.perm-path', s));
+      const preview = el('pre.perm-preview', CV.t.vsPreviewLoading);
+      if (!req._preview) req._preview = CV.ideTools.preview(req.toolName, i, session).catch((e) => ({ text: e.message, isError: true }));
+      req._preview.then((r) => { preview.textContent = (r && r.text) || ''; preview.classList.toggle('err', !!(r && r.isError)); });
+      body.append(preview, el('p.perm-reason', CV.t.vsRefactorNote));
     } else {
       const s = toolSummary(req.toolName, i, session.cwd);
       if (s) body.append(el('div.perm-path', s));

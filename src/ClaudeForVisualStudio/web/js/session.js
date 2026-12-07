@@ -65,6 +65,9 @@
       this.keepWarm = false;
       this.keepWarmError = false;
       this.renewals = 0;           // cache renewals since the last message
+      this.saved = { tokens: 0, outline: 0, refactor: 0 }; // what the Visual Studio tools spared Claude (estimated tokens, calls)
+      this.blockedReads = 0;       // reads refused by the generated-file shield
+      this.coldCacheOk = false;    // the user chose not to be asked about a cold cache again in this session
       this._costSeen = null;
       this._hadTurn = false;
 
@@ -92,6 +95,9 @@
         a.push('--mcp-config', CV.ideTools.mcpConfig());
         a.push('--allowedTools', CV.ideTools.allowedTools().join(','));
       }
+      // Generated-file shield (Context panel): Claude never reads build output, generated code or bundles.
+      const shield = CV.shield ? CV.shield.patterns(CV.app) : [];
+      if (shield.length) a.push('--disallowedTools', shield.map((p) => `Read(${p})`).join(','));
       return a;
     }
 
@@ -840,6 +846,11 @@
       if (this._replayTs != null) return;
       const input = t.input || {};
       if (/^mcp__visualstudio__(build|run_tests)$/.test(t.name)) return this.mark(t.isError ? 'fail' : 'ok');
+      if (t.isError && /^(Read|Grep|Glob)$/.test(t.name) && /denied by your permission settings/i.test(t.result || '')) {
+        t.blocked = true;
+        this.blockedReads++;
+        this.emit('meta');
+      }
       if (t.isError) return;
       if (EDIT_TOOLS.test(t.name)) {
         const path = CV.util.relPath(input.file_path || input.notebook_path, this.cwd).replace(/\\/g, '/');
@@ -853,6 +864,14 @@
       } else if (t.name === 'CronDelete') {
         this.scheduled = this.scheduled.filter((j) => j.kind !== 'cron' || j.id !== input.id);
       }
+    }
+
+    /** A Visual Studio tool spared Claude reading or writing source (characters, about four per token). */
+    addSaved(tool, chars) {
+      this.saved.tokens += Math.round(chars / 4);
+      if (/get_outline$/.test(tool)) this.saved.outline++;
+      else this.saved.refactor++;
+      this.emit('meta');
     }
 
     // Fraction of the context in use (0..1), or null while unknown.

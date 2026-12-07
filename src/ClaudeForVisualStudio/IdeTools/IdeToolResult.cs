@@ -21,10 +21,16 @@ namespace ClaudeForVisualStudio.IdeTools
 
         public JObject Data { get; }
 
+        /// <summary>Characters of source Claude did not have to read or write thanks to this call (outline, refactors).</summary>
+        public int AvoidedChars { get; private set; }
+
         public static IdeToolResult Success(string text, JObject data = null) => new IdeToolResult(text, false, data);
 
         public static IdeToolResult Failure(string text, JObject data = null) => new IdeToolResult(text, true, data);
 
-        public JObject ToJson() => new JObject { ["text"] = Text, ["isError"] = IsError, ["data"] = Data };
+        public static IdeToolResult Success((string Text, int AvoidedChars) result) =>
+            new IdeToolResult(result.Text, false, null) { AvoidedChars = result.AvoidedChars };
+
+        public JObject ToJson() => new JObject { ["text"] = Text, ["isError"] = IsError, ["data"] = Data, ["avoidedChars"] = AvoidedChars };
     }
 }

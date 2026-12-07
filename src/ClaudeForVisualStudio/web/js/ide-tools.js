@@ -32,8 +32,17 @@
     },
     {
       name: 'find_symbol',
-      description: 'Search the loaded solution for types and members by name (supports partial names and camel-case abbreviations such as "OrdSvc"). Returns kind, full signature and file:line. Prefer this over grep to locate C#/VB declarations.',
+      description: 'Search the loaded solution for types and members by name (supports partial names and camel-case abbreviations such as "OrdSvc"). Returns kind, full signature and file:start-end of the declaration. Prefer this over grep to locate C#/VB declarations.',
       inputSchema: { type: 'object', properties: { query: { type: 'string' }, kind: { type: 'string', enum: ['type', 'member', 'any'] } }, required: ['query'] },
+      readOnly: true,
+    },
+    {
+      name: 'get_outline',
+      description: 'Skeleton of a C#/VB file or type: members with signatures, one-line docs and line ranges, without bodies. Call it before reading a large C#/VB file, then Read only the ranges you need (offset = start, limit = end - start + 1).',
+      inputSchema: { type: 'object', properties: {
+        file: { type: 'string', description: 'File to outline.' },
+        type: { type: 'string', description: 'Or a type name: its members across all partial files.' },
+      } },
       readOnly: true,
     },
     {
@@ -72,6 +81,27 @@
       description: 'Implementations of an interface or abstract member, overrides of a virtual member, and classes derived from a class.',
       inputSchema: { type: 'object', properties: symbolArgs },
       readOnly: true,
+    },
+    {
+      name: 'rename_symbol',
+      description: 'Rename a type, member, parameter or local across the whole solution with Visual Studio\'s refactoring (Roslyn), instead of editing each reference. Visual Studio applies and saves the change; the reply lists the files changed.',
+      inputSchema: { type: 'object', properties: Object.assign({}, symbolArgs, {
+        newName: { type: 'string', description: 'The new identifier.' },
+        overloads: { type: 'boolean', description: 'Also rename overloads. Default false.' },
+        comments: { type: 'boolean', description: 'Also rename in comments. Default false.' },
+      }), required: ['newName'] },
+      readOnly: false,
+    },
+    {
+      name: 'apply_code_fix',
+      description: 'Apply a fix Visual Studio offers for a compiler error or warning on a line (add a using, implement an interface, generate a constructor or method…). Without "fix", lists the fixes available; call again with one title to apply it. Visual Studio applies and saves the change.',
+      inputSchema: { type: 'object', properties: {
+        file: symbolArgs.file,
+        line: symbolArgs.line,
+        diagnostic: { type: 'string', description: 'Optional diagnostic id, e.g. "CS0246".' },
+        fix: { type: 'string', description: 'Title of the fix to apply, as listed.' },
+      }, required: ['file', 'line'] },
+      readOnly: false,
     },
     {
       name: 'build',
@@ -113,6 +143,14 @@
       return TOOLS.filter((t) => t.readOnly).map((t) => this.prefix + t.name);
     },
 
+    // Tools whose approval card shows what Visual Studio would change, computed without applying it.
+    previewable(name) { return /__(rename_symbol|apply_code_fix)$/.test(name || '') && this.isIdeTool(name); },
+
+    async preview(name, input, session) {
+      const r = await CV.host.request('ide', { tool: this.shortName(name), args: Object.assign({}, input, { preview: true }), cwd: session.cwd }, 120000);
+      return r || { text: '', isError: true };
+    },
+
     isIdeTool(name) { return typeof name === 'string' && name.startsWith(this.prefix); },
     shortName(name) { return this.isIdeTool(name) ? name.slice(this.prefix.length) : name; },
 
@@ -131,7 +169,7 @@
             protocolVersion: (msg.params && msg.params.protocolVersion) || '2025-06-18',
             capabilities: { tools: {} },
             serverInfo: { name: SERVER, version: '1.0.0' },
-            instructions: 'Tools backed by the running Visual Studio instance. For C#/VB code, prefer find_symbol, go_to_definition, find_references and find_callers over grep: they are exact. After editing C# files, check them with get_diagnostics (file) or build. When the user is debugging, get_debug_state shows the exception, call stack and locals. Call get_solution_structure once before relying on project, framework or package details. Before using an API from a NuGet package or the framework, check it with get_type_info: it shows the version the solution references.',
+            instructions: 'Tools backed by the running Visual Studio instance. For C#/VB code, prefer find_symbol, go_to_definition, find_references and find_callers over grep: they are exact. Before reading a large C#/VB file, call get_outline and Read only the line ranges you need. To rename a symbol, use rename_symbol; for an error Visual Studio can fix (missing using, unimplemented interface), try apply_code_fix: both change every file at once without you writing the edits. After editing C# files, check them with get_diagnostics (file) or build. When the user is debugging, get_debug_state shows the exception, call stack and locals. Call get_solution_structure once before relying on project, framework or package details. Before using an API from a NuGet package or the framework, check it with get_type_info: it shows the version the solution references.',
           });
         case 'tools/list':
           return ok({ tools: TOOLS.map(({ name, description, inputSchema, readOnly }) => ({ name, description, inputSchema, annotations: { readOnlyHint: !!readOnly } })) });
@@ -139,6 +177,7 @@
           const p = msg.params || {};
           try {
             const r = await this.call(p.name, p.arguments, session);
+            if (r && r.avoidedChars && !r.isError && session.addSaved) session.addSaved(p.name, r.avoidedChars);
             return ok({ content: [{ type: 'text', text: (r && r.text) || '' }], isError: !!(r && r.isError) });
           } catch (e) {
             return ok({ content: [{ type: 'text', text: 'Visual Studio error: ' + e.message }], isError: true });

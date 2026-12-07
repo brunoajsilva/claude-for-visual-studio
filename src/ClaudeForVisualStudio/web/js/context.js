@@ -21,17 +21,62 @@
   };
   const KIND_ICON = { cli: 'lock', rule: 'plan', added: 'file' };
 
+  // ---------- Generated-file shield ----------
+  // Files Claude should never read (build output, generated code, bundles, packages). Each session starts with
+  // --disallowedTools "Read(<pattern>)": the read is refused and Grep skips those files (checked on Claude Code 2.1).
+  // Not a security boundary: Bash can still print them. Stored per solution in the extension's own settings.
+  const SHIELD = [
+    { id: 'build', patterns: ['**/bin/**', '**/obj/**'] },
+    { id: 'generated', patterns: ['**/*.Designer.cs', '**/*.g.cs', '**/*.g.i.cs', '**/*.Designer.vb'] },
+    { id: 'bundles', patterns: ['**/*.min.js', '**/*.min.css', '**/*.js.map', '**/wwwroot/lib/**'] },
+    { id: 'packages', patterns: ['**/node_modules/**', './packages/**', '**/.vs/**'] },
+    { id: 'lockfiles', patterns: ['**/packages.lock.json', '**/package-lock.json', '**/yarn.lock', '**/pnpm-lock.yaml'], off: true },
+  ];
+  const shieldKey = (app) => (app.workspace.root || '*').toLowerCase();
+
+  CV.shield = {
+    groups: SHIELD,
+    state(app) {
+      const all = app.settings.shield || {};
+      const st = all[shieldKey(app)] || {};
+      return { off: st.off || [], on: st.on || [], extra: st.extra || [] };
+    },
+    save(app, st) {
+      app.settings.shield = Object.assign({}, app.settings.shield, { [shieldKey(app)]: st });
+      app.saveSettings();
+    },
+    enabled(app, group) {
+      const st = this.state(app);
+      return group.off ? st.on.includes(group.id) : !st.off.includes(group.id);
+    },
+    setEnabled(app, group, on) {
+      const st = this.state(app);
+      st.off = st.off.filter((id) => id !== group.id);
+      st.on = st.on.filter((id) => id !== group.id);
+      if (on && group.off) st.on.push(group.id);
+      if (!on && !group.off) st.off.push(group.id);
+      this.save(app, st);
+    },
+    /** Read patterns for a new session. */
+    patterns(app) {
+      if (!app || !app.settings) return [];
+      const out = [];
+      for (const g of SHIELD) if (this.enabled(app, g)) out.push(...g.patterns);
+      return out.concat(this.state(app).extra);
+    },
+  };
+
   CV.contextDialog = function (app, startTab) {
     if (document.querySelector('.cxdlg')) return;
     const t = CV.t;
-    const state = { tab: startTab === 'skills' ? 'skills' : 'context', ctx: null, skl: null, changes: 0, query: '', openPlugins: new Set() };
+    const state = { tab: ['skills', 'shield'].includes(startTab) ? startTab : 'context', ctx: null, skl: null, changes: 0, shieldChanges: 0, query: '', openPlugins: new Set() };
 
     const overlay = el('div.overlay', { onclick: (e) => { if (e.target === overlay) close(); } });
     const panel = el('div.cxdlg', { role: 'dialog', 'aria-label': t.cxTitle, tabindex: '-1' });
     const tabButtons = {};
     const tabBadges = {};
     const tabs = el('div.cx-tabs', { role: 'tablist' });
-    for (const [id, label] of [['context', t.cxTabContext], ['skills', t.cxTabSkills]]) {
+    for (const [id, label] of [['context', t.cxTabContext], ['skills', t.cxTabSkills], ['shield', t.shTab]]) {
       tabBadges[id] = el('span.cx-badge', { hidden: true });
       tabButtons[id] = el('button.cx-tab', { role: 'tab', onclick: () => setTab(id) }, label, tabBadges[id]);
       tabs.append(tabButtons[id]);
@@ -100,7 +145,44 @@
 
     async function restart() {
       close();
-      await app.restartCurrentSession();
+      // Context files need a compact to take effect in a resumed conversation; the shield only needs new arguments.
+      if (state.changes > 0) await app.restartCurrentSession();
+      else if (app.current) await app.current.restart();
+    }
+
+    function renderShield() {
+      const shield = CV.shield;
+      const st = shield.state(app);
+      const changed = () => { state.shieldChanges++; render(); };
+      const s = app.current;
+      body.append(el('section.cx-sum.sh-sum',
+        el('p', t.shIntro),
+        s ? el('p.cx-grp-s', t.shBlocked(s.blockedReads || 0)) : null));
+      const rows = SHIELD.map((g) => {
+        const on = shield.enabled(app, g);
+        return el('div.cx-row' + (on ? '' : '.off'),
+          el('span.cx-ic', icon('lock')),
+          el('div.cx-main', el('div.cx-top', el('span.sh-name', t.shGroups[g.id])), el('div.cx-sub.mono', { title: g.patterns.join('\n') }, g.patterns.join(', '))),
+          el('div.cx-actions', switchBtn(t.shGroups[g.id], on, () => { shield.setEnabled(app, g, !on); changed(); })));
+      });
+      const extra = st.extra.map((p, i) => el('div.cx-row',
+        el('span.cx-ic', icon('lock')),
+        el('div.cx-main', el('div.cx-top', el('span.cx-name', p))),
+        el('div.cx-actions', iconBtn('x', t.shRemove, () => { st.extra.splice(i, 1); shield.save(app, st); changed(); }))));
+      const input = el('input', { type: 'text', placeholder: t.shAddPlaceholder, 'aria-label': t.shAdd, spellcheck: 'false' });
+      const add = () => {
+        const v = input.value.trim().replace(/^Read\((.*)\)$/, '$1');
+        if (!v || /[,()]/.test(v) || st.extra.includes(v)) { input.focus(); return; }
+        st.extra.push(v);
+        shield.save(app, st);
+        changed();
+      };
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+      body.append(
+        el('section.cx-grp', groupHead(t.shDefaults, t.shDefaultsHint), el('div.cx-list', ...rows)),
+        el('section.cx-grp', groupHead(t.shExtra, t.shExtraHint, st.extra.length ? String(st.extra.length) : ''),
+          st.extra.length ? el('div.cx-list', ...extra) : null,
+          el('div.cx-toolbar', el('label.cx-search', icon('file'), input), el('button.btn.btn-small', { onclick: add }, icon('plus'), t.shAdd))));
     }
 
     function setTab(tab) {
@@ -494,6 +576,9 @@
       if (state.changes > 0) {
         foot.append(el('span.cx-pending', { role: 'status' }, icon('history'), t.cxPending(state.changes)),
           el('button.btn.btn-small.btn-primary', { onclick: () => restart() }, t.cxRestart));
+      } else if (state.shieldChanges > 0) {
+        foot.append(el('span.cx-pending', { role: 'status' }, icon('history'), t.shPending),
+          el('button.btn.btn-small.btn-primary', { onclick: () => restart() }, t.cxRestart));
       } else if (state.tab === 'skills') {
         foot.append(el('span.cx-pending.quiet', t.skFootHint));
       }
@@ -514,7 +599,7 @@
         button.setAttribute('aria-selected', String(id === state.tab));
       }
       while (body.firstChild) body.removeChild(body.firstChild);
-      if (state.tab === 'context') renderContext(); else renderSkills();
+      if (state.tab === 'context') renderContext(); else if (state.tab === 'shield') renderShield(); else renderSkills();
       renderBadges();
       renderFoot();
     }

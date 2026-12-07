@@ -17,6 +17,7 @@ It runs the Claude Code CLI already installed on your machine and gives it a nat
 - **Diffs in Visual Studio**: proposed edits open in the native diff viewer; the editor reloads files as soon as Claude changes them.
 - **Parallel agents**: each subagent gets its own colour and lane with a live timeline of tool calls, tokens and duration. The Agents panel shows them side by side and a drawer shows each agent's full transcript.
 - **Overview** (`Ctrl+Shift+O`): every session in one view. See [Overview](#overview).
+- **Fewer tokens**: Visual Studio answers what it already knows, so Claude reads and writes less. See [Spending fewer tokens](#spending-fewer-tokens).
 - **Visual Studio tools for Claude**: Claude can ask Visual Studio itself: the compiler, the Roslyn code model, the build, the tests and the debugger. See [Visual Studio tools for Claude](#visual-studio-tools-for-claude).
 - **Build and test loop**: after Claude edits code, the extension can build and run tests, and send failures back to Claude automatically (up to two attempts).
 - **Quick Actions (`Ctrl+.`)**: on an error or warning squiggle, *Fix with Claude* and *Explain with Claude*; on a selection, *Explain*, *Write tests* and *Ask Claude about this*. Works in any language that shows squiggles.
@@ -40,9 +41,17 @@ A view next to the conversation and the Agents panel that answers "what needs me
 - **Sessions**: prompt cache countdown (5 minutes or 1 hour), context with the auto-compact point, cost, lines changed, and a warning when two sessions edit the same file.
 - **Timeline** of sessions and agents, and what is **coming up** (scheduled wake-ups, cache expiry, limit resets).
 
-A one-line summary stays above the chat and in the Visual Studio status bar. **Keep warm** (off by default, per session) re-reads the prompt cache shortly before it expires without adding to the conversation, at most three times without a new message; each renewal is a billed cache read.
+Open it from the **Conversation | Agents | Overview** switcher at the top of the window (a dot appears when something needs you), from the gauge next to the context meter under the message box, from the usage popover, or with `Ctrl+Shift+O`. A one-line summary stays above the chat and in the Visual Studio status bar. **Keep warm** (off by default, per session) re-reads the prompt cache shortly before it expires without adding to the conversation, at most three times without a new message; each renewal is a billed cache read.
 
 ![Overview](docs/overview.png)
+
+## Spending fewer tokens
+
+- **Outline first.** `get_outline` and the line ranges returned by `find_symbol` and `go_to_definition` let Claude read 30 lines of a 600-line file instead of all of it.
+- **Refactor in Visual Studio.** `rename_symbol` and `apply_code_fix` make the change with Roslyn; Claude does not write the edits. They ask first, showing what Visual Studio would change. Claude Code's `/rewind` does not undo them: use `Ctrl+Z` or git.
+- **Never read.** Claude never reads build output (`bin`, `obj`), generated code (`*.Designer.cs`, `*.g.cs`), minified bundles or packages, and searches skip them. The list, with your own patterns, is in the Context panel (**Never read** tab), per solution. It saves tokens; it is not a security boundary.
+- **Cold cache warning.** When a session's prompt cache has expired and its context is large (50k tokens by default, in **Tools > Options**), sending asks first and offers to compact: otherwise the whole context is read again at the full rate.
+- The usage popover shows what Visual Studio saved in the session (estimated tokens, outlines, refactorings, blocked reads).
 
 ## Visual Studio tools for Claude
 
@@ -54,10 +63,13 @@ Claude Code on its own sees your code as text: it reads files, searches with gre
 | `get_solution_structure` | Projects with language, output type, target frameworks, project references and NuGet packages (with the resolved versions), plus the startup project and active configuration. | Claude reads the real build graph instead of guessing from `.csproj` files; it knows which framework and package versions an API must work with. | No |
 | `get_type_info` | Describes a type as the solution references it: assembly and version, base type, interfaces, members with signatures and one-line docs. Works for NuGet and framework types; with `member`, the full docs of those members. | Claude checks an API against the version really in use instead of recalling it from memory, so fewer invented or outdated calls. | No |
 | `find_symbol` | Finds types and members by name, including partial names and camel-case abbreviations (`OrdSvc`). | Only declarations: no hits in comments, strings or unrelated names. | No |
+| `get_outline` | The skeleton of a C# or VB file or type: members with signatures, one-line docs and line ranges, without bodies. | Claude reads only the lines it needs instead of the whole file. | No |
 | `go_to_definition` | Opens the declaration of a symbol, with its code. | Resolves overloads, extension methods and partial classes; for library types, names the assembly and shows the XML docs. | No |
 | `find_references` | Every reference to a symbol across the solution, grouped by file. | Exact: a method called `Save` is not confused with every other `Save`. | No |
 | `find_callers` | The members that call a method, property or constructor. | Follows calls made through interfaces and overrides, which text search misses. | No |
 | `find_implementations` | Implementations of an interface, overrides of a virtual member, derived classes. | Shows what really runs behind an abstraction before Claude changes it. | No |
+| `rename_symbol` | Renames a type, member, parameter or local across the solution with Visual Studio's refactoring, and saves the files. | One call instead of an edit per reference; Claude writes none of the changes. | Yes, with a preview of the files |
+| `apply_code_fix` | Lists or applies a fix Visual Studio offers for a compiler error on a line (add a using, implement an interface…). | The IDE's own fix, applied and saved, instead of code Claude writes. | Yes, with a preview |
 | `build` | Builds the solution or one project inside Visual Studio and returns the errors. | Same configuration, platform and tooling as your own build, not a shell `dotnet build` that may differ. | No |
 | `run_tests` | Runs tests (all, one project or a filter) and returns counts plus the message and stack trace of each failure. | A short, structured result instead of pages of console output. | Yes |
 | `get_debug_state` | When the debugger is paused: the exception, the call stack and the local variables. | Claude sees the real state of the program at the failure, not only the code. | No |
