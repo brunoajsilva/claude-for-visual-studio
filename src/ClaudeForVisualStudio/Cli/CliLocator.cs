@@ -74,6 +74,11 @@ namespace ClaudeForVisualStudio.Cli
                 try
                 {
                     var expanded = Environment.ExpandEnvironmentVariables(directory);
+                    if (!ProcessRunner.IsFullyQualified(expanded))
+                    {
+                        continue; // relative to the current folder, which can be the solution's
+                    }
+
                     files = new[] { Path.Combine(expanded, "claude.exe"), Path.Combine(expanded, "claude.cmd") };
                 }
                 catch (ArgumentException)

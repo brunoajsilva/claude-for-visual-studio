@@ -145,9 +145,9 @@ namespace ClaudeForVisualStudio.Services
             var root = await RunGitAsync(workingDirectory, "rev-parse --show-toplevel");
             if (!string.IsNullOrWhiteSpace(newBranch))
             {
-                if (!Regex.IsMatch(newBranch, @"^[\w.\-/]+$"))
+                if (!Regex.IsMatch(newBranch, @"^[\w.][\w.\-/]*\z"))
                 {
-                    throw new ArgumentException("Branch names can only contain letters, digits, '.', '-', '_' and '/'.");
+                    throw new ArgumentException("Branch names can only contain letters, digits, '.', '-', '_' and '/', and cannot start with '-' or '/'.");
                 }
 
                 await RunGitAsync(root, "switch -c " + newBranch);
@@ -191,6 +191,9 @@ namespace ClaudeForVisualStudio.Services
             {
                 throw new ArgumentException($"You are already on {targetBranch}. Create a new branch for the pull request.");
             }
+
+            RequireSafeBranchName(sourceBranch);
+            RequireSafeBranchName(targetBranch);
 
             var remote = await TryGitAsync(root, "remote get-url origin") ?? string.Empty;
 
@@ -357,6 +360,18 @@ namespace ClaudeForVisualStudio.Services
                     return "github";
                 default:
                     return "other";
+            }
+        }
+
+        /// <summary>
+        /// Refuses names that could change the command line. az is a .cmd, so cmd.exe reads its arguments: a quote ends
+        /// the quoted text (what follows could be another command) and %NAME% is expanded even inside quotes.
+        /// </summary>
+        private static void RequireSafeBranchName(string branch)
+        {
+            if (branch.StartsWith("-", StringComparison.Ordinal) || branch.Any(c => c == '"' || c == '%' || char.IsControl(c)))
+            {
+                throw new ArgumentException($"The branch name \"{branch}\" has characters that are not safe on a command line. Rename the branch, or create the pull request on the server's web page.");
             }
         }
 

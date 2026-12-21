@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -78,13 +79,16 @@ namespace ClaudeForVisualStudio.Infrastructure
         /// <summary>
         /// Builds a start info that works for .exe files and for .cmd/.bat shims (npm and Azure CLI install those),
         /// with the user's current PATH and settings even if Visual Studio was started before they changed.
+        /// A bare name ("git") is looked up on the PATH here: Windows would try the current folder first, which can be
+        /// the solution's, and run a git.exe planted in a repository.
         /// </summary>
         public static ProcessStartInfo CreateStartInfo(string fileName, string arguments, string workingDirectory, bool redirectInput)
         {
+            fileName = ResolveExecutable(fileName);
             var isBatch = fileName.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
             var startInfo = new ProcessStartInfo
             {
-                FileName = isBatch ? Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe" : fileName,
+                FileName = isBatch ? SystemTool("cmd.exe") : fileName,
                 Arguments = isBatch ? $"/d /s /c \"\"{fileName}\" {arguments}\"" : arguments,
                 WorkingDirectory = Directory.Exists(workingDirectory) ? workingDirectory : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 UseShellExecute = false,
@@ -98,6 +102,12 @@ namespace ClaudeForVisualStudio.Infrastructure
 
             startInfo.EnvironmentVariables["PATH"] = CurrentPath(startInfo.EnvironmentVariables["PATH"]);
             startInfo.EnvironmentVariables["GIT_TERMINAL_PROMPT"] = "0"; // never block waiting for a password
+
+            if (isBatch)
+            {
+                // The shims call other programs by name (node, python); cmd.exe would look in the working folder first.
+                startInfo.EnvironmentVariables["NoDefaultCurrentDirectoryInExePath"] = "1";
+            }
 
             // Pick up a CA bundle configured after Visual Studio started (corporate TLS inspection).
             var caBundle = Environment.GetEnvironmentVariable("REQUESTS_CA_BUNDLE", EnvironmentVariableTarget.User);
@@ -121,14 +131,29 @@ namespace ClaudeForVisualStudio.Infrastructure
             return string.Join(";", parts.Where(p => !string.IsNullOrEmpty(p)));
         }
 
-        /// <summary>Finds an executable on the current PATH.</summary>
+        /// <summary>Full path of a program in System32.</summary>
+        public static string SystemTool(string fileName) => Path.Combine(Environment.SystemDirectory, fileName);
+
+        /// <summary>True for "C:\..." and "\\server\...". PATH entries such as "." or "bin" depend on the current folder and are not trusted.</summary>
+        public static bool IsFullyQualified(string path) =>
+            path != null
+            && ((path.Length >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/'))
+                || path.StartsWith("\\\\", StringComparison.Ordinal));
+
+        /// <summary>Finds an executable on the current PATH, skipping entries that are not full paths.</summary>
         public static string FindOnPath(string executable)
         {
             foreach (var directory in CurrentPath(Environment.GetEnvironmentVariable("PATH")).Split(';'))
             {
                 try
                 {
-                    var candidate = Path.Combine(Environment.ExpandEnvironmentVariables(directory.Trim().Trim('"')), executable);
+                    var expanded = Environment.ExpandEnvironmentVariables(directory.Trim().Trim('"'));
+                    if (!IsFullyQualified(expanded))
+                    {
+                        continue;
+                    }
+
+                    var candidate = Path.Combine(expanded, executable);
                     if (File.Exists(candidate))
                     {
                         return candidate;
@@ -175,6 +200,17 @@ namespace ClaudeForVisualStudio.Infrastructure
 
             builder.Append('\\', backslashes * 2).Append('"');
             return builder.ToString();
+        }
+
+        private static string ResolveExecutable(string fileName)
+        {
+            if (fileName.IndexOfAny(new[] { '\\', '/', ':' }) >= 0)
+            {
+                return fileName;
+            }
+
+            var executable = Path.HasExtension(fileName) ? fileName : fileName + ".exe";
+            return FindOnPath(executable) ?? throw new Win32Exception(2, $"{executable} was not found on the PATH.");
         }
 
         private static void TryKill(Process process)

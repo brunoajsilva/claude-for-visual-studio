@@ -157,7 +157,7 @@ namespace ClaudeForVisualStudio.Services
                 throw new FileNotFoundException("File not found: " + full);
             }
 
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "/select,\"" + full + "\"") { UseShellExecute = true })?.Dispose();
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "/select,\"" + full + "\"") { UseShellExecute = true })?.Dispose();
         }
 
         /// <summary>Opens an http(s) URL in the default browser. Other schemes are ignored.</summary>

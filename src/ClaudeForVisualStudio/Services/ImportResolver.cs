@@ -75,7 +75,7 @@ namespace ClaudeForVisualStudio.Services
             return found;
         }
 
-        /// <summary>Absolute path of an import target, or null when it cannot be a path.</summary>
+        /// <summary>Absolute path of an import target, or null when it cannot be a path or is on a network server the importing file has no right to reach.</summary>
         public static string ResolveTarget(string target, string importingFile)
         {
             try
@@ -91,12 +91,20 @@ namespace ClaudeForVisualStudio.Services
                     expanded = Path.Combine(Path.GetDirectoryName(importingFile) ?? string.Empty, expanded);
                 }
 
-                return Path.GetFullPath(expanded);
+                var full = Path.GetFullPath(expanded);
+                return PathUtilities.IsForeignNetworkPath(full, importingFile) && !IsUserMemoryFile(importingFile) ? null : full;
             }
             catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
             {
                 return null;
             }
+        }
+
+        /// <summary>Files in ~/.claude are the user's own, so they may import from any server; a CLAUDE.md in a repository may not.</summary>
+        private static bool IsUserMemoryFile(string path)
+        {
+            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude") + "\\";
+            return path.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
         }
 
         private static void Expand(string path, int depth, HashSet<string> visited, StringBuilder output, ResolvedContext result, bool isRoot)
@@ -152,6 +160,11 @@ namespace ClaudeForVisualStudio.Services
                 var resolved = ResolveTarget(target, full);
                 if (resolved == null)
                 {
+                    if (LooksLikePath(target))
+                    {
+                        result.Missing.Add(target);
+                    }
+
                     continue;
                 }
 

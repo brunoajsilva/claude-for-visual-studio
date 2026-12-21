@@ -58,7 +58,7 @@
         e.preventDefault();
         const href = a.getAttribute('href');
         if (/^https?:/i.test(href)) CV.host.send('openExternal', { url: href });
-        else CV.host.send('openFile', { path: href.replace(/^file:\/\/\/?/, ''), cwd: opts.cwd });
+        else CV.host.request('openFile', { path: href.replace(/^file:\/\/\/?/, ''), cwd: opts.cwd }).catch((err) => CV.app.toast(err.message));
       });
     });
     // Inline code that looks like a path (e.g. src/Program.cs:42) becomes clickable.

@@ -82,6 +82,13 @@ Sits beside the Agents view, which keeps the full lanes and drawer. Everything c
 - `Dte.MainWindow.HWnd` must be cast with `(IntPtr)`.
 - The namespace `Workspace` collides with Roslyn's `Workspace` type; services live in `ClaudeForVisualStudio.Services`.
 
+## Security rules
+
+- **Never start a program by bare name.** Windows looks in the current folder before the PATH, and that folder can be the solution's: a `git.exe` in a cloned repository would run. `ProcessRunner.CreateStartInfo` resolves names on the PATH (full-path entries only); use `ProcessRunner.SystemTool` for System32 programs. `.cmd` shims run with `NoDefaultCurrentDirectoryInExePath=1` for the same reason (npm's `claude.cmd` calls `node`). Everything that shim starts inherits it, so `build.bat` in cmd.exe needs `.\build.bat`.
+- **`ProcessRunner.Quote` is not enough for `.cmd` files.** cmd.exe ends the quoted text at any `"` and expands `%NAME%`. Values from a repository (branch names) are checked first (`GitService.RequireSafeBranchName`); free text goes through files.
+- **Do not touch network paths that come from a repository or the conversation.** Even `File.Exists` on `\\server\x` sends the user's Windows credentials. Check `PathUtilities.IsForeignNetworkPath` first; the solution's own server is allowed, and so are imports written in `~/.claude`.
+- **Workflow actions are pinned to commit SHAs** and only the publishing jobs can write: the VSIX reaches users through the update feed. Update the SHA and the version comment together.
+
 ## Known limitations
 
 - The C# project has not yet been compiled by CI on this repository layout; the first workflow run is the check.

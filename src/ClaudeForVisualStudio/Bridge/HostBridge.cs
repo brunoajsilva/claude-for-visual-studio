@@ -118,6 +118,18 @@ namespace ClaudeForVisualStudio.Bridge
         /// <summary>Working folder of a request. The dispatcher fills it in on the UI thread, so handlers can read it from any thread.</summary>
         private static string Cwd(JObject message) => (string)message["cwd"];
 
+        /// <summary>The request's path as an absolute path; refuses other network servers, since the path may come from the conversation.</summary>
+        private static string ResolveTrusted(JObject message)
+        {
+            var path = PathUtilities.Resolve((string)message["path"], Cwd(message));
+            if (PathUtilities.IsForeignNetworkPath(path, Cwd(message)))
+            {
+                throw new InvalidOperationException("Not opened: the file is on another network server. Open it from Visual Studio if you trust it: " + path);
+            }
+
+            return path;
+        }
+
         private Dictionary<string, Func<JObject, Task<JToken>>> CreateHandlers()
         {
             return new Dictionary<string, Func<JObject, Task<JToken>>>(StringComparer.Ordinal)
@@ -134,7 +146,7 @@ namespace ClaudeForVisualStudio.Bridge
                 ["openFile"] = async m =>
                 {
                     await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-                    EditorService.Instance.OpenFile(PathUtilities.Resolve((string)m["path"], Cwd(m)), (int?)m["line"]);
+                    EditorService.Instance.OpenFile(ResolveTrusted(m), (int?)m["line"]);
                     return null;
                 },
                 ["openDiff"] = async m =>
@@ -389,7 +401,7 @@ namespace ClaudeForVisualStudio.Bridge
         private static async Task<JToken> ReadFileAsync(JObject message)
         {
             const long MaxSize = 5 * 1024 * 1024;
-            var path = PathUtilities.Resolve((string)message["path"], Cwd(message));
+            var path = ResolveTrusted(message);
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
                 return new JObject { ["exists"] = false, ["text"] = string.Empty };

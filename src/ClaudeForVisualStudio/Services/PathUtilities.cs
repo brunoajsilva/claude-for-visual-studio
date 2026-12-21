@@ -40,6 +40,25 @@ namespace ClaudeForVisualStudio.Services
             return Path.GetFullPath(Path.Combine(baseDirectory, path));
         }
 
+        /// <summary>
+        /// True for a path on a network server other than the one <paramref name="trustedPath"/> is on. Windows signs in to
+        /// the server as soon as such a path is touched, even by File.Exists, so a path that comes from a repository or from
+        /// the conversation could send the user's credentials to a stranger.
+        /// </summary>
+        public static bool IsForeignNetworkPath(string path, string trustedPath)
+        {
+            var server = NetworkServer(path);
+            return server != null
+                && (server == "?" || server == "." || !string.Equals(server, NetworkServer(trustedPath), StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>"server" for \\server\share\..., "?" or "." for device paths, null for a local path.</summary>
+        private static string NetworkServer(string path)
+        {
+            path = path?.Trim().Replace('/', '\\');
+            return path != null && path.StartsWith("\\\\", StringComparison.Ordinal) ? path.TrimStart('\\').Split('\\')[0] : null;
+        }
+
         /// <summary>Path with forward slashes, as shown to Claude and in the UI.</summary>
         public static string ToDisplay(string path) => path?.Replace('\\', '/');
     }

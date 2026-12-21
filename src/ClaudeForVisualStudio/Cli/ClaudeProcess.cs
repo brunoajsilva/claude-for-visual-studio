@@ -96,7 +96,7 @@ namespace ClaudeForVisualStudio.Cli
                     return;
                 }
 
-                var taskKill = new ProcessStartInfo("taskkill", $"/PID {_process.Id} /T /F") { CreateNoWindow = true, UseShellExecute = false };
+                var taskKill = new ProcessStartInfo(ProcessRunner.SystemTool("taskkill.exe"), $"/PID {_process.Id} /T /F") { CreateNoWindow = true, UseShellExecute = false };
                 using (var killer = Process.Start(taskKill))
                 {
                     killer?.WaitForExit(3000);
