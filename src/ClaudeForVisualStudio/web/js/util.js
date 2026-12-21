@@ -80,6 +80,7 @@
     book: '<path d="M3 2.5h7a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2z"/><path d="M3 11.5a2 2 0 0 1 2-2h7"/>',
     lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>',
     more: '<circle cx="3.5" cy="8" r=".9"/><circle cx="8" cy="8" r=".9"/><circle cx="12.5" cy="8" r=".9"/>',
+    alert: '<circle cx="8" cy="8" r="6"/><path d="M8 5v3.6M8 11h.01"/>',
     gauge: '<path d="M2.5 12a6 6 0 1 1 11 0"/><path d="M8 10l3-3.5"/><circle cx="8" cy="10.5" r="1"/>',
     warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.8v2.9M8 11.4v.1"/>',
   };
@@ -253,6 +254,23 @@
     on(t, f) { (this._h[t] = this._h[t] || []).push(f); return () => this.off(t, f); }
     off(t, f) { this._h[t] = (this._h[t] || []).filter((x) => x !== f); }
     emit(t, ...a) { for (const f of (this._h[t] || []).slice()) { try { f(...a); } catch (e) { console.error(e); } } }
+  };
+
+  const luminance = (hex) => {
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
+    if (!m) return null;
+    const [r, g, b] = m.slice(1).map((x) => { const c = parseInt(x, 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+
+  /** Text colour for a background (#rrggbb): the preferred one when its contrast is at least 4.5:1, else black or white. Null when unknown. */
+  U.readableOn = function (background, preferred) {
+    const bg = luminance(background);
+    if (bg == null) return null;
+    const contrast = (l) => (Math.max(bg, l) + 0.05) / (Math.min(bg, l) + 0.05);
+    const own = luminance(preferred);
+    if (own != null && contrast(own) >= 4.5) return preferred;
+    return contrast(0) >= contrast(1) ? '#000000' : '#ffffff';
   };
 
   U.debounce = function (fn, ms) {

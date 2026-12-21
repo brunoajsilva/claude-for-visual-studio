@@ -81,7 +81,7 @@ async def run(b, lang, shoot):
 
     pg = await page(560, 980); watch(pg, 'git')
     await pg.goto(f'{BASE}?speed=2&{q}'); await pg.wait_for_timeout(400)
-    await pg.click('.footer .icon-btn:last-child')
+    await pg.click('.footer .icon-btn >> nth=-1')
     await pg.wait_for_selector('.gitdlg .gitfile', timeout=8000); await pg.wait_for_timeout(1300)
     await snap(pg, 'commit-pr.png')
     await pg.select_option('.gitdlg select', 'main')

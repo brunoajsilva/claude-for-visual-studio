@@ -37,7 +37,7 @@ docs/                               README screenshots (generated)
 
 ### Web UI modules (load order matters, see `index.html`)
 
-`i18n.js` → `i18n/en.js` → `i18n/pt-PT.js` → `util.js` (DOM helpers, formatting) → `bridge.js` (host requests/events) → `diff.js` → `markdown.js` → `ide-tools.js` (in-process MCP server "visualstudio") → `session.js` (one CLI process: protocol, messages, agents, permissions) → `agents.js` (lanes, Agents panel, drawer) → `render.js` (chat transcript) → `composer.js` (input, mentions, slash commands, meters) → `devloop.js` (build/test verification) → `git.js` (commit and PR dialog) → `context.js` (context and skills panel) → `overview.js` (Overview view, Pulse strip, keep warm) → `app.js` (tabs, wiring, startup).
+`i18n.js` → `i18n/en.js` → `i18n/pt-PT.js` → `util.js` (DOM helpers, formatting) → `bridge.js` (host requests/events) → `diff.js` → `markdown.js` → `ide-tools.js` (in-process MCP server "visualstudio") → `session.js` (one CLI process: protocol, messages, agents, permissions) → `agents.js` (lanes, Agents panel, drawer) → `render.js` (chat transcript) → `composer.js` (input, mentions, slash commands, meters) → `devloop.js` (build/test verification) → `git.js` (commit and PR dialog) → `context.js` (context and skills panel) → `overview.js` (Overview view, cache warnings, keep warm) → `app.js` (tabs, wiring, startup).
 
 ## Conventions
 

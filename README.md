@@ -41,7 +41,7 @@ A view next to the conversation and the Agents panel that answers "what needs me
 - **Sessions**: prompt cache countdown (5 minutes or 1 hour), context with the auto-compact point, cost, lines changed, and a warning when two sessions edit the same file.
 - **Timeline** of sessions and agents, and what is **coming up** (scheduled wake-ups, cache expiry, limit resets).
 
-Open it from the **Conversation | Agents | Overview** switcher at the top of the window (a dot appears when something needs you), from the gauge next to the context meter under the message box, from the usage popover, or with `Ctrl+Shift+O`. A one-line summary stays above the chat and in the Visual Studio status bar. **Keep warm** (off by default, per session) re-reads the prompt cache shortly before it expires without adding to the conversation, at most three times without a new message; each renewal is a billed cache read.
+Open it from the **Conversation | Agents | Overview** switcher at the top of the window (a dot appears when something needs you), from the plan meter (or gauge) beside the context meter in the message box, from the usage popover, or with `Ctrl+Shift+O`. The Visual Studio status bar shows a short summary while something runs or waits for you. **Keep warm** (off by default, per session) re-reads the prompt cache shortly before it expires without adding to the conversation, at most three times without a new message; each renewal is a billed cache read.
 
 ![Overview](docs/overview.png)
 

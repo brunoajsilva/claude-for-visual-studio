@@ -20,14 +20,17 @@
       this.tabs = el('div.tabs', { role: 'tablist' });
       // Fixed view switcher: the three buttons never change meaning; the current view stays highlighted.
       this.viewSwitch = el('div.view-switch', { role: 'group', 'aria-label': CV.t.viewsLabel });
+      this.contextBtn = el('button.icon-btn', { title: CV.t.cxButton, 'aria-label': CV.t.cxButton, onclick: () => CV.contextDialog(this) }, icon('book'));
+      // Sessions on the first row; the views get a row of their own in a narrow window, so their names always fit.
       this.header = el('header.topbar',
-        el('span.brand', CV.util.appMark(16)),
-        this.tabs,
-        el('button.icon-btn', { title: CV.t.newSession, onclick: (e) => this.openNewMenu(e.currentTarget) }, icon('plus')),
-        el('span.spacer'),
-        this.viewSwitch,
-        el('button.icon-btn', { title: CV.t.cxButton, 'aria-label': CV.t.cxButton, onclick: () => CV.contextDialog(this) }, icon('book')),
-        el('button.icon-btn', { title: CV.t.history, onclick: () => this.openHistory() }, icon('history'))
+        el('div.topbar-main',
+          el('span.brand', CV.util.appMark(16)),
+          this.tabs,
+          el('button.icon-btn', { title: CV.t.newSession, 'aria-label': CV.t.newSession, onclick: (e) => this.openNewMenu(e.currentTarget) }, icon('plus')),
+          el('span.spacer'),
+          this.contextBtn,
+          el('button.icon-btn', { title: CV.t.history, 'aria-label': CV.t.history, onclick: () => this.openHistory() }, icon('history'))),
+        this.viewSwitch
       );
       this.updateBar = el('div.update-bar', { hidden: true, role: 'status' });
       this.attention = el('div.attention', { hidden: true });
@@ -127,13 +130,14 @@
         const list = await CV.host.request('contextList', {});
         this.setContextInfo(list.totals);
       } catch (e) {
-        // The indicator under the composer simply stays hidden.
+        // The button's tooltip simply stays without the size.
       }
     }
 
     setContextInfo(totals) {
       this.contextInfo = totals || null;
-      this.composer.renderContextChip();
+      const tokens = (totals && totals.startTokens) || 0;
+      this.contextBtn.title = CV.t.cxButton + (tokens ? '\n' + CV.t.cxStartTokens(CV.util.fmtTokens(tokens)) : '');
     }
 
     /** Restarts the current session so it picks up changed context files, resuming the conversation. */
@@ -196,6 +200,11 @@
       const r = document.documentElement;
       if (t.vars) for (const [k, v] of Object.entries(t.vars)) if (v) r.style.setProperty(k, v);
       r.dataset.theme = t.dark === false ? 'light' : 'dark';
+      // Some themes pair the accent with a text colour that is hard to read on it: keep it only when it has enough contrast.
+      const css = getComputedStyle(r);
+      const accent = css.getPropertyValue('--vs-accent').trim();
+      const text = CV.util.readableOn(accent, css.getPropertyValue('--vs-accent-fg').trim());
+      if (text) r.style.setProperty('--vs-accent-fg', text);
     }
 
     byId(id) { return this.sessions.find((s) => s.id === id); }
@@ -391,18 +400,18 @@
       if (signature === this._switchSignature) return;
       this._switchSignature = signature;
       const views = [
-        ['chat', 'chat', CV.t.conversation, CV.t.conversation, null],
-        ['agents', 'agents', CV.t.agents, CV.t.agentsTitle,
+        ['chat', CV.t.conversation, CV.t.conversation, null],
+        ['agents', CV.t.agents, CV.t.agentsTitle,
           running || waiting ? el('span.vt-badge' + (waiting ? '.wait' : ''), String(running + waiting)) : null],
-        ['overview', 'gauge', CV.t.overview, CV.t.ovOpen,
+        ['overview', CV.t.overview, CV.t.ovOpen,
           alert ? el('span.vt-dot.' + alert, { 'aria-label': CV.t.ovAttention }) : null],
       ];
       clear(this.viewSwitch);
-      for (const [view, ic, label, title, extra] of views) {
+      for (const [view, label, title, extra] of views) {
         const on = this.view === view;
         this.viewSwitch.append(el('button.view-toggle' + (on ? '.active' : ''), {
           title, 'aria-pressed': String(on), 'aria-label': label, onclick: () => this.setView(view),
-        }, icon(ic), el('span.vt-label', label), extra));
+        }, el('span.vt-label', label), extra));
       }
     }
 
@@ -413,7 +422,9 @@
       clear(this.tabs);
       for (const s of this.sessions) {
         const tab = el('div.tab' + (s === this.current ? '.active' : ''), { role: 'tab', 'aria-selected': String(s === this.current), style: { '--h': String(s.hue) }, title: s.title + (s.worktree ? `\n${CV.t.worktreeBadge}: ${s.worktree.branch}` : '') },
-          el('span.tab-status.ts-' + (s.status === 'idle' && s.backgroundAgents().length ? 'background' : s.status)),
+          s.status === 'waiting'
+            ? el('span.tab-alert', { role: 'img', 'aria-label': CV.t.waiting }, icon('alert'))
+            : el('span.tab-status.ts-' + (s.status === 'idle' && s.backgroundAgents().length ? 'background' : s.status)),
           el('span.tab-title', s.title),
           s.worktree ? icon('branch', 'tab-branch') : null,
           this.sessions.length > 1 || s.items.length ? el('button.tab-close', { title: CV.t.closeSession, onclick: (e) => { e.stopPropagation(); this.closeSession(s); } }, icon('close')) : null

@@ -20,10 +20,11 @@
         summary ? el('span.tool-target' + (filePath ? '.mono' : ''), { title: filePath || summary }, summary) : null,
         diffStatsBadge(t),
         el('span.spacer'),
-        t.permission === 'asking' ? el('span.chip.chip-wait', CV.t.waiting) : null,
+        resultNote(t),
+        t.permission === 'asking' ? el('span.tool-wait', icon('alert'), CV.t.waiting) : null,
         t.permission === 'denied' ? el('span.chip.chip-denied', CV.t.deny) : null,
         t.blocked ? el('span.chip.chip-blocked', { title: CV.t.shBlockedTip }, CV.t.shBlockedChip) : null,
-        statusIndicator(t)
+        t.permission === 'asking' ? null : statusIndicator(t)
       );
       card.append(head);
       const body = toolBody(t, session, opts);
@@ -50,6 +51,14 @@
     if (t.name === 'Edit' || t.name === 'MultiEdit' || t.name === 'Write') return true;
     if ((t.name === 'Bash' || t.name === 'PowerShell') && t.status === 'running') return true;
     return false;
+  }
+
+  // What a finished read or search found, so most cards need no opening.
+  function resultNote(t) {
+    if (t.result == null || t.isError || t.status !== 'done') return null;
+    if (t.name === 'Read') return el('span.tool-found', CV.t.lines((t.result.match(/\n/g) || []).length + 1));
+    if (t.name === 'Grep' || t.name === 'Glob') return el('span.tool-found', CV.t.matches(t.result.split('\n').filter(Boolean).length));
+    return null;
   }
 
   function statusIndicator(t) {
@@ -471,13 +480,17 @@
     if (req.kind === 'plan') return planCard(req, session, card);
 
     const i = req.input || {};
-    const title = CV.t.permissionTitle[req.toolName] || CV.t.permissionTitle.default;
+    const filePath = i.file_path || i.notebook_path;
+    const isEdit = req.toolName === 'Edit' || req.toolName === 'MultiEdit' || req.toolName === 'Write';
+    const title = (CV.t.permissionTitle[req.toolName] || CV.t.permissionTitle.default)(filePath ? basename(filePath) : req.displayName || toolLabel(req.toolName));
     const head = el('div.perm-head',
-      el('span.perm-ic.tk-' + toolKind(req.toolName), icon(toolIcon(req.toolName))),
+      el('span.perm-ic', icon('alert')),
       el('div.perm-titles',
-        el('div.perm-title', title, req.toolName.startsWith('mcp__') || !CV.t.permissionTitle[req.toolName] ? el('span.perm-tool', ` ${req.displayName || toolLabel(req.toolName)}`) : null),
+        el('div.perm-title', title),
+        filePath ? el('div.perm-path.mono', relPath(filePath, session.cwd)) : null,
         req.agent ? el('div.perm-from', el('span.dot'), req.agent.description) : null
-      )
+      ),
+      isEdit ? openDiffButton({ name: req.toolName, input: i }, session) : null
     );
     card.append(head);
 
@@ -485,12 +498,10 @@
     if (req.toolName === 'Bash' || req.toolName === 'PowerShell') {
       if (i.description) body.append(el('p.perm-desc', i.description));
       body.append(CV.md.code(i.command || '', 'bash', 'cmd-code'));
-    } else if (req.toolName === 'Edit' || req.toolName === 'MultiEdit' || req.toolName === 'Write') {
+    } else if (isEdit) {
       const fake = { name: req.toolName, input: i };
-      body.append(el('div.perm-path.mono', relPath(i.file_path, session.cwd)));
       const d = editDiff(fake);
       if (d) body.append(R.diffView(d, { lang: CV.md.langFromPath(i.file_path), max: 60 }));
-      body.append(el('div.tool-actions', openDiffButton(fake, session)));
     } else if (req.toolName === 'WebFetch') {
       body.append(el('div.perm-path.mono', i.url || ''));
     } else if (CV.ideTools && CV.ideTools.previewable(req.toolName)) {

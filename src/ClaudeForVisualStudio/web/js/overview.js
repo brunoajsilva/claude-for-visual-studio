@@ -1,5 +1,5 @@
 // Overview: what is going on across every session (limits or cost, what needs the user, sessions,
-// timeline, what is coming up), plus the one-line Pulse strip above the chat and the VS status bar text.
+// timeline, what is coming up), plus the cache warnings above the chat and the VS status bar text.
 (function () {
   const { el, icon, clear, fmtDuration, fmtTokens, fmtCost, toolSummary, toolLabel, truncate, debounce } = CV.util;
   const O = (CV.overview = {});
@@ -184,49 +184,31 @@
     }
   };
 
-  // ---------- Pulse strip (above the chat) ----------
+  // ---------- Cache warnings (above the chat) ----------
+  // Context and plan usage are shown in the composer only; everything else is in the Overview.
   O.Strip = class {
     constructor(app) {
       this.app = app;
-      this.root = el('div.pulse-strip', { hidden: true });
+      this.root = el('div.cache-warnings', { hidden: true });
       this._signature = '';
     }
 
     update() {
       const app = this.app;
-      const s = app.current;
-      const needs = O.needs(app).length;
-      const working = app.sessions.filter(isWorking).length;
-      const left = s ? s.cacheLeft() : null;
-      const context = s ? s.contextFraction() : null;
-      const plan = O.plan(app);
-      const today = O.spent(app).today;
-      const warnings = app.sessions.filter((x) => x.headsUp && x.status === 'idle' && x.cacheLeft() && x._warnedFor === x.cache.at);
-
-      const parts = [];
-      if (working) parts.push(['', CV.t.ovWorking(working)]);
-      if (left != null) parts.push([left && left < renewMargin(s.cache.ttl) ? 'warn' : '', left ? CV.t.ovCacheLeft(countdown(left)) : CV.t.ovCacheCold]);
-      if (context != null) parts.push([level(context * 100) === 'ok' ? '' : 'warn', CV.t.ovContextShort(Math.round(context * 100))]);
-      if (plan && plan.five) parts.push([level(plan.five.pct) === 'ok' ? '' : 'warn', CV.t.ovFiveShort(Math.round(plan.five.pct))]);
-      else if (today) parts.push(['', CV.t.ovTodayShort((app.gateway ? '≈ ' : '') + fmtCost(today))]);
+      const warnings = app.view !== 'chat' ? []
+        : app.sessions.filter((x) => x.headsUp && x.status === 'idle' && x.cacheLeft() && x._warnedFor === x.cache.at);
 
       // Rebuild only when something visible changed, so buttons keep their focus.
-      const signature = JSON.stringify([needs, parts, warnings.map((x) => [x.id, countdown(x.cacheLeft())])]);
+      const signature = JSON.stringify(warnings.map((x) => [x.id, countdown(x.cacheLeft())]));
       if (signature === this._signature) return;
       this._signature = signature;
       clear(this.root);
-      this.root.hidden = app.view !== 'chat' || (!parts.length && !needs && !warnings.length);
-      if (parts.length || needs) {
-        this.root.append(el('button.pulse-line', { onclick: () => app.setView('overview'), title: CV.t.ovOpen },
-          needs ? el('span.pulse-need', CV.t.ovNeedsCount(needs)) : null,
-          ...parts.map(([cls, text]) => el('span' + (cls ? '.' + cls : ''), text)),
-          el('span.pulse-open', CV.t.overview, icon('chevron'))));
-      }
+      this.root.hidden = !warnings.length;
       for (const x of warnings) {
         const done = () => { x.headsUp = false; this.refresh(); };
-        this.root.append(el('div.pulse-warning', { role: 'status' },
+        this.root.append(el('div.cache-warning', { role: 'status' },
           el('span', el('b', x.title), ': ', CV.t.ovCacheWarning(countdown(x.cacheLeft()), fmtTokens(x.contextTokens))),
-          el('span.pulse-actions',
+          el('span.cache-actions',
             el('button.btn.btn-small.btn-primary', { onclick: () => { done(); x.renewCache(); } }, CV.t.ovRenewNow),
             el('button.btn.btn-small', { onclick: () => { x.keepWarm = true; done(); x.renewCache(); } }, CV.t.ovKeepWarm),
             el('button.btn.btn-small', { onclick: done }, CV.t.ovDismiss))));

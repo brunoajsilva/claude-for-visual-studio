@@ -4,13 +4,11 @@
 
   const MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
 
-  // Context usage ring (0..1).
-  function contextRing(f, size) {
-    const r = 6, c = 2 * Math.PI * r;
-    const span = el('span.ring', { 'aria-hidden': 'true' });
-    const off = f == null ? c : c * (1 - Math.max(0.02, f));
-    span.innerHTML = `<svg viewBox="0 0 16 16" width="${size}" height="${size}"><circle class="ring-bg" cx="8" cy="8" r="${r}"/><circle class="ring-fg" cx="8" cy="8" r="${r}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}" transform="rotate(-90 8 8)"/></svg>`;
-    return span;
+  // Label, thin bar and percentage (0-100, null when unknown).
+  function meterParts(label, p) {
+    return [el('span.meter-label', label),
+      el('span.meter-bar', { 'aria-hidden': 'true' }, el('i', { style: { width: Math.min(100, p || 0) + '%' } })),
+      el('span.meter-val', p == null ? '—' : Math.round(p) + '%')];
   }
 
   // Colors of the /context categories, taken from the tool palette.
@@ -58,16 +56,15 @@
       this.modeBtn = el('button.mode-btn');
       this.modelBtn = el('button.model-btn');
       this.meta = el('span.meta');
-      this.ctxLine = el('div.ctxline', { hidden: true });
       this.popup = el('div.popup', { hidden: true, role: 'listbox' });
 
       const box = el('div.composer',
-        this.chips,
-        el('div.input-row', this.input, this.sendBtn),
-        el('div.footer', this.modeBtn, this.modelBtn, el('span.spacer'), this.meta,
+        el('div.composer-top', this.chips, this.meta),
+        el('div.input-row', this.input),
+        el('div.footer', this.modeBtn, this.modelBtn, el('span.spacer'),
           this.verifyBtn = el('button.icon-btn.verify-btn', { title: CV.t.verifyMenu, onclick: () => this.openVerifyMenu() }, icon('check')),
-          el('button.icon-btn', { title: CV.t.gitButton, onclick: () => CV.gitDialog(this.app) }, icon('branch'))),
-        this.ctxLine
+          el('button.icon-btn', { title: CV.t.gitButton, onclick: () => CV.gitDialog(this.app) }, icon('branch')),
+          this.sendBtn)
       );
       this.box = box;
       box.append(this.popup);
@@ -113,7 +110,6 @@
       this.cards = reqs.map((r) => CV.render.permissionCard(r, s));
       if (this.app.debugState) this.dock.append(CV.devloop.exceptionBanner(this.app.debugState, this.app));
       this.dock.append(...this.cards);
-      this.box.classList.toggle('dimmed', reqs.length > 0);
       if (reqs.length && !this.input.value.trim()) {
         const btn = this.cards[0].querySelector('.btn-primary');
         if (btn && document.activeElement !== this.input) btn.focus();
@@ -239,19 +235,6 @@
         : []));
     }
 
-    // ---------- Extra context files (Context panel) ----------
-    renderContextChip() {
-      const info = this.app.contextInfo;
-      clear(this.ctxLine);
-      const tokens = info && info.startTokens ? info.startTokens : 0;
-      this.ctxLine.hidden = !tokens;
-      if (!tokens) return;
-      const approx = '~' + (tokens >= 1000 ? (tokens / 1000).toFixed(1).replace(/\.0$/, '').replace('.', CV.lang === 'pt-PT' ? ',' : '.') + 'k' : String(tokens));
-      this.ctxLine.append(
-        el('span.fhint', CV.t.cxMeterHint),
-        el('button.cx-meter', { title: CV.t.cxButton, onclick: () => CV.contextDialog(this.app) }, icon('book'), CV.t.cxMeter(approx)));
-    }
-
     // ---------- Context and usage ----------
     renderMeta() {
       const s = this.session;
@@ -262,7 +245,7 @@
       const ctxBtn = el('button.meter.lvl-' + lvl, {
         title: f == null ? CV.t.contextTitle : `${CV.t.contextTitle}: ${CV.t.contextOf(fmtTokens(s.contextTokens), fmtTokens(s.contextMax || 200000))}`,
         onclick: () => this.toggleUsage(),
-      }, contextRing(f, 16), el('span.meter-val', f == null ? '—' : Math.round(f * 100) + '%'));
+      }, ...meterParts(CV.t.contextTitle, f == null ? null : f * 100));
       this.meta.append(ctxBtn);
       // Way into the Overview where the user already looks for usage: the plan limit and what waits for the user.
       this.ovMeter = el('button.meter.ov-meter', { title: CV.t.ovOpen, 'aria-label': CV.t.ovOpen, onclick: () => this.app.setView('overview') });
@@ -284,15 +267,16 @@
       const app = this.app;
       const plan = CV.overview.plan(app);
       const needs = CV.overview.needs(app).length;
-      // With a plan, the 5-hour limit; otherwise the icon alone (the session cost is already beside it).
-      const value = plan && plan.five ? Math.round(plan.five.pct) + '%' : '';
+      // With a plan, the 5-hour limit; otherwise what was spent today, over every session.
+      const today = CV.overview.spent(app).today;
+      const value = plan && plan.five ? Math.round(plan.five.pct) + '%' : today ? CV.t.ovTodayShort((app.gateway ? '≈ ' : '') + fmtCost(today)) : '';
       const lvl = plan && plan.five ? (plan.five.pct >= 95 ? 'high' : plan.five.pct >= 80 ? 'warn' : 'ok') : 'none';
       const signature = JSON.stringify([value, lvl, needs]);
       if (signature === this._ovSignature) return;
       this._ovSignature = signature;
       clear(b);
       b.className = 'meter ov-meter lvl-' + lvl;
-      b.append(...[icon('gauge'), value ? el('span.meter-val', value) : null,
+      b.append(...[...(plan && plan.five ? meterParts(CV.t.meterPlan, plan.five.pct) : [icon('gauge'), value ? el('span.meter-val', value) : null]),
         needs ? el('span.vt-badge.wait', { title: CV.t.ovNeedsCount(needs) }, String(needs)) : null].filter(Boolean));
     }
 
