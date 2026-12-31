@@ -995,23 +995,49 @@ table.models td.mono { font-family: var(--mono); font-size: 11px; }
 /* ==========================================================================
    Commit and pull request
    ========================================================================== */
-.gitdlg { width: min(620px, calc(100vw - 24px)); max-height: calc(100vh - 64px); display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: 0 16px 40px color-mix(in oklab, black 40%, transparent); }
-.gitdlg-body { overflow: auto; padding: 4px 14px 14px; }
-.gitinfo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 8px 0 6px; font-size: 12px; }
-.gitinfo > span { display: inline-flex; align-items: center; gap: 5px; }
-.gitinfo .ic { width: 14px; height: 14px; color: var(--muted); }
-.gsec { padding: 10px 0; border-top: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 8px; }
-.gsec.off > :not(.fcheck) { opacity: .45; pointer-events: none; }
-.gsec-head { display: flex; align-items: center; gap: 8px; }
-.gsec-head h3 { flex: 1; margin: 0; font: 600 12px var(--font); color: var(--muted); }
-.gitfiles { display: flex; flex-direction: column; max-height: 168px; overflow: auto; border: 1px solid var(--line-soft); border-radius: var(--r); padding: 2px; }
-.gitfile { display: flex; align-items: center; gap: 8px; padding: 2px 6px; border-radius: 4px; text-align: left; font-size: 12px; min-width: 0; }
+.gitdlg { width: min(620px, calc(100vw - 24px)); max-height: calc(100vh - 64px); display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: 0 16px 40px color-mix(in oklab, black 40%, transparent); outline: 0; }
+.gitdlg-body { overflow: auto; min-height: 0; padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 16px; }
+.gitdlg-body > * { flex: none; }
+.gitwait { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 24px 0; color: var(--muted); }
+.gitwait .ic { width: 16px; height: 16px; }
+/* Pull request or commit only */
+.gitmode { display: flex; gap: 2px; padding: 2px; border-radius: var(--r); background: var(--surface-2); }
+.gitmode-opt { position: relative; flex: 1; min-width: 0; }
+.gitmode-opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.gitmode-opt span { display: block; padding: 4px 8px; border: 1px solid transparent; border-radius: 4px; color: var(--muted); font-weight: 500; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gitmode-opt input:hover:enabled + span { color: var(--fg); }
+.gitmode-opt input:checked + span { background: var(--bg); border-color: var(--line); color: var(--fg); }
+.gitmode-opt input:focus-visible + span { outline: 1px solid var(--accent); outline-offset: 1px; }
+.gitmode-opt input:disabled { cursor: default; }
+.gitmode-opt input:disabled + span { opacity: .45; }
+/* From one branch into another */
+.gitwhere { display: flex; flex-direction: column; gap: 6px; }
+.gitflow { display: flex; align-items: flex-end; gap: 8px; }
+.gitflow-end { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.gitflow-end:first-child { flex-grow: 1.6; }
+.gitflow-end .field { height: 30px; text-overflow: ellipsis; }
+.gitflow-branch { display: flex; align-items: center; gap: 6px; height: 30px; min-width: 0; font: 12px var(--mono); }
+.gitflow-branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gitflow-branch .ic { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.gitflow-arrow { flex: none; display: flex; align-items: center; height: 30px; color: var(--muted); }
+.gitflow-arrow .ic { width: 14px; height: 14px; }
+.gsec { padding-top: 12px; border-top: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 10px; }
+.gsec-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.gsec-head h3 { flex: 1; margin: 0; font: 600 13px var(--font); }
+.gitfiles { border: 1px solid var(--line-soft); border-radius: var(--r); font-size: 12px; }
+.gitfiles summary { display: flex; align-items: center; gap: 8px; padding: 5px 8px; cursor: pointer; list-style: none; border-radius: var(--r); }
+.gitfiles summary::-webkit-details-marker { display: none; }
+.gitfiles summary:hover { background: var(--hover); }
+.gitfiles summary .ic { width: 12px; height: 12px; color: var(--muted); }
+.gitfiles[open] summary .ic { transform: rotate(90deg); }
+.gitfiles-list { display: flex; flex-direction: column; max-height: 168px; overflow: auto; padding: 2px; border-top: 1px solid var(--line-soft); }
+.gitfile { display: flex; align-items: center; gap: 8px; padding: 2px 6px; border-radius: 4px; text-align: left; font-size: 12px; min-width: 0; flex: none; }
 .gitfile:hover { background: var(--hover); }
 .gitfile-st { width: 14px; font: 600 10.5px var(--mono); text-align: center; flex: none; }
 .gitfile-st.st-new { color: var(--add-fg); } .gitfile-st.st-deleted { color: var(--del-fg); } .gitfile-st.st-modified, .gitfile-st.st-renamed { color: var(--k-run); }
-.gitfile-name { flex: none; }
-.gitfile-dir { color: var(--faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
-.gitfile .add { color: var(--add-fg); font: 11px var(--mono); } .gitfile .del { color: var(--del-fg); font: 11px var(--mono); }
+.gitfile-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gitfile-dir { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 4 0; }
+.gitfiles .add { color: var(--add-fg); font: 11px var(--mono); } .gitfiles .del { color: var(--del-fg); font: 11px var(--mono); }
 .frow { display: flex; flex-direction: column; gap: 3px; }
 .flabel { font-size: 11.5px; color: var(--muted); font-weight: 500; }
 .fhint { font-size: 11px; color: var(--faint); }
@@ -1024,16 +1050,23 @@ table.models td.mono { font-family: var(--mono); font-size: 11px; }
 .field.mono { font-family: var(--mono); font-size: 12px; }
 .field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 select.field { height: 30px; }
-.gitdlg.generating .field::placeholder { color: var(--accent); }
-.gitprog { display: flex; flex-direction: column; gap: 4px; }
-.gitprog:empty { display: none; }
-.gstep { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; flex-wrap: wrap; }
-.gstep .ic { width: 14px; height: 14px; }
+.gitdlg .fhint { color: var(--muted); }
+.gitdlg.generating .field:read-only { opacity: .6; }
+.gitprog { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
+.gstep { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--muted); }
+.gstep > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; flex: 0 1 auto; max-width: calc(100% - 24px); }
+.gstep.running, .gstep.ok, .gstep.fail { color: var(--fg); }
+.gstep .ic, .gstep .spinner, .gstep-dot { width: 14px; height: 14px; flex: none; }
+.gstep-dot { border: 1.5px solid var(--line); border-radius: 50%; }
+.gstep.running .spinner { color: var(--accent); }
 .gstep.ok .ic { color: var(--ok); } .gstep.fail .ic { color: var(--err); }
-.gstep pre.plain { flex-basis: 100%; color: var(--err); background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: var(--r); max-height: 160px; overflow: auto; }
-.gitdone { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; font-size: 12.5px; }
-.gitdone > .ic { color: var(--ok); }
-.gitdlg-actions { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line-soft); margin-top: 6px; }
+.gstep pre.plain { flex-basis: 100%; margin: 0; padding: 8px 10px; color: var(--err); background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: var(--r); max-height: 200px; overflow: auto; }
+.gstep pre.plain code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gitdone { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r); background: color-mix(in oklab, var(--ok) 12%, transparent); font-weight: 500; }
+.gitdone > .ic { width: 16px; height: 16px; color: var(--ok); }
+.gitworktree { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; font-size: 12.5px; }
+.gitdlg-actions { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line-soft); }
+.gitdlg-status { flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted); }
 
 /* ==========================================================================
    Context and skills panel
@@ -1186,3 +1219,16 @@ select.field { height: 30px; }
   .view-toggle { flex: 1 1 auto; padding: 0 6px; }
 }
 @media (max-width: 420px) { .ctx-sel { display: none; } }
+
+/* Commit and pull request */
+@media (max-width: 520px) {
+  .overlay:has(.gitdlg) { padding-top: 12px; }
+  .gitdlg { max-height: calc(100vh - 24px); }
+}
+@media (max-width: 420px) {
+  .gitflow { flex-direction: column; align-items: stretch; gap: 4px; }
+  .gitflow-end { flex: none; }
+  .gitflow-arrow { height: 14px; justify-content: center; transform: rotate(90deg); }
+  .gitdlg-actions { flex-wrap: wrap; justify-content: flex-end; }
+  .gitdlg-status:not(:empty) { flex-basis: 100%; }
+}

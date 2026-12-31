@@ -31,6 +31,12 @@ After edits the UI can build and run tests and send failures back to Claude auto
 **Pull requests always ask for the target branch.**
 The dialog suggests the repository default (falls back to develop, main, master) but the user chooses. When the current branch is the target, or a shared branch, the commit goes to a new `feature/<slug>` branch so the PR has something to merge. GitHub uses `gh`, Azure DevOps uses `az repos pr create`.
 
+**The commit dialog asks one question first.**
+"Commit and PR" or "Commit only" sits at the top and only the fields that choice needs are shown; the branches read as one line, from and into. The button stays in a fixed footer, which says what is missing while it is disabled. Running replaces the form with the list of steps. When a step fails, "Go back and fix" reopens the dialog with the same values and reads the repository again, so steps that worked are not repeated. On opening, Claude fills only empty fields; "Rewrite with Claude" replaces all three.
+
+**Two packages are pinned only for security.**
+The 17.0 SDK brings MessagePack 2.2.85 through StreamJsonRpc, which has known vulnerabilities. It is compile-time only and never ships in the VSIX, but the project references a fixed 2.5.x so audits are clean. That version asks for System.Collections.Immutable 6.0, and compiling against it would make the extension need an assembly that Visual Studio 17.0 does not have, so 5.0.0 is pinned too (with `NoWarn="NU1605"`). Check with `dotnet list package --vulnerable --include-transitive` in an SDK-style project with the same references.
+
 **Language follows Visual Studio.**
 The host passes `?lang=` from `CultureInfo.CurrentUICulture` (Portuguese → `pt-PT`, everything else → `en`). English is the fallback for missing keys. Code, comments and docs are English.
 

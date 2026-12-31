@@ -62,6 +62,8 @@ public class OrderService
 
   const mock = { builds: 0, tests: 0 };
   const later = (ms, f) => setTimeout(f, ms / SPEED);
+  let gitCommitted = null; // branch of the simulated commit
+  let gitPushFailed = false;
   const exceptionState = {
     reason: 'unhandled exception',
     exception: { type: 'System.NullReferenceException', message: 'Object reference not set to an instance of an object.', stackTrace: '   at Contoso.Shop.Core.Services.PricingService.ApplyDiscount(Order order) in C:\\src\\Contoso.Shop\\Contoso.Shop.Core\\Services\\PricingService.cs:line 18\n   at Contoso.Shop.Api.Controllers.OrdersController.Checkout(Int32 id) in C:\\src\\Contoso.Shop\\Contoso.Shop.Api\\Controllers\\OrdersController.cs:line 42' },
@@ -147,11 +149,12 @@ public class OrderService
         return reply(m.id, null);
       case 'debugState':
         return reply(m.id, exceptionState);
-      case 'gitStatus':
+      case 'gitStatus': // ?git=github|other|clean|pushfail, ?branch=<current branch>
         return later(500, () => reply(m.id, {
-          repo: ROOT, branch: params.get('branch') || 'develop', remote: 'https://dev.azure.com/contoso/Shop/_git/Contoso.Shop', provider: 'azure',
-          defaultBranch: 'develop', remoteBranches: ['develop', 'main', 'release/2026.12', 'feature/pricing-cache'], hasUpstream: true, ahead: 0,
-          files: [
+          repo: ROOT, branch: gitCommitted || params.get('branch') || 'develop', remote: 'https://dev.azure.com/contoso/Shop/_git/Contoso.Shop',
+          provider: { github: 'github', other: 'other' }[params.get('git')] || 'azure',
+          defaultBranch: 'develop', remoteBranches: ['develop', 'main', 'release/2026.12', 'feature/pricing-cache'], hasUpstream: true, ahead: gitCommitted || params.get('git') === 'clean' ? 1 : 0,
+          files: gitCommitted || params.get('git') === 'clean' ? [] : [
             { path: 'Contoso.Shop.Core/Services/OrderService.cs', status: 'modified', add: 2, del: 4 },
             { path: 'Contoso.Shop.Core/Services/PricingService.cs', status: 'modified', add: 11, del: 3 },
             { path: 'Contoso.Shop.Tests/PricingServiceTests.cs', status: 'new', add: 64, del: 0 },
@@ -164,8 +167,15 @@ public class OrderService
           description: '## Summary\nThe order total ignored per-line discounts and was not rounded.\n\n- `CalculateTotal` applies `Discount` per line\n- Rounds to 2 decimals (`AwayFromZero`)\n- 6 new tests in `PricingServiceTests`\n\nVerified with the Visual Studio build and tests.',
         }));
       case 'gitCommit':
-        return later(700, () => reply(m.id, { sha: 'a1b2c3d', branch: m.newBranch || 'feature/x' }));
+        return later(700, () => {
+          gitCommitted = m.newBranch || params.get('branch') || 'develop';
+          reply(m.id, { sha: 'a1b2c3d', branch: gitCommitted });
+        });
       case 'gitPush':
+        if (params.get('git') === 'pushfail' && !gitPushFailed) {
+          gitPushFailed = true; // fails once, so going back and trying again can be tested
+          return later(900, () => fail(m.id, 'remote: Permission to contoso/shop.git denied.\nfatal: unable to access the remote repository: The requested URL returned error: 403'));
+        }
         return later(1200, () => reply(m.id, null));
       case 'gitCreatePr':
         return later(1200, () => reply(m.id, { id: 4821, url: 'https://dev.azure.com/contoso/Shop/_git/Contoso.Shop/pullrequest/4821', provider: 'azure' }));

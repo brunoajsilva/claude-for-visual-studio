@@ -156,6 +156,10 @@
     <!-- Roslyn, for semantic navigation. Compile-time only: at runtime the extension uses the Roslyn Visual Studio already loaded. -->
     <PackageReference Include="Microsoft.VisualStudio.LanguageServices" Version="4.0.1" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.Common" Version="4.0.1" ExcludeAssets="runtime" />
+    <!-- Security pin: the Visual Studio SDK brings MessagePack 2.2.85 (through StreamJsonRpc), which has known vulnerabilities. Compile-time only, never shipped. -->
+    <PackageReference Include="MessagePack" Version="2.5.315" ExcludeAssets="runtime" />
+    <!-- The MessagePack above asks for 6.0, which Visual Studio 17.0 does not have at runtime. Keep the version of the 17.0 SDK. -->
+    <PackageReference Include="System.Collections.Immutable" Version="5.0.0" ExcludeAssets="runtime" NoWarn="NU1605" />
     <!-- Deliberately old: Visual Studio ships a newer WebView2 and binding-redirects to it. -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.1823.32" GeneratePathProperty="true" />
   </ItemGroup>
